@@ -653,6 +653,7 @@ class SimID5100:
         if command == "dsp m17 st":
             return ["dsp st proto 0.8 mode 0 flags 0B i2s2 47990 Hz linkerr 0 "
                     "ovr 0 udr 0",
+                    "dsp st ringdrops 0 rxsdrops 0 txsgaps 0 pol 5",
                     "dsp st flash crc B2190CB9",
                     "dsp st phy A mode 0 heard 0 kind 0 locks 0 auto 0",
                     "dsp st phy B mode 0 heard 0 kind 0 locks 0 auto 0",

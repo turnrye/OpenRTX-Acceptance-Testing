@@ -428,7 +428,8 @@ class ControlKeywords:
         """
         Check a received call against the radio file's expectations for its
         mode (id5100.rx.<mode>), and that the DSP's input never overran or
-        underran. Records each check.
+        underran and its link receive ring dropped nothing over the call.
+        Records each check.
         """
         want = self._cfg()["rx"][mode]
         d, after, call = result["delta"], result["after"], result["call"]
@@ -471,6 +472,10 @@ class ControlKeywords:
         st = d.get("dsp_st", {})
         for k in ("ovr", "udr"):
             check(f"dsp {k}", st.get(k), st.get(k) == 0, 0)
+        link = d.get("link", {})
+        if "ringdrops" in link:
+            check("dsp ringdrops", link["ringdrops"], link["ringdrops"] == 0,
+                  0)
         failed = []
         for name, value, ok, expected in checks:
             self._record("limit", field=name, value=value, expected=expected,
