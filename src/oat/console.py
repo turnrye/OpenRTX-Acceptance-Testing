@@ -55,6 +55,7 @@ ID5100_SPECS: list[tuple[str, Spec]] = sorted([
     ("dsp m17 selftest", _spec(r"^dsp selftest (peaks|-?\d+ flags)", 20)),
     ("dsp m17 st", _spec(r"^dsp st (fsk|none)", 3)),
     ("dsp m17 pol", _spec(r"^m17 pol=", 3)),
+    ("dsp m17", _spec(r"^m17 rtx call |^m17 rx=|^\?$", 3)),
     ("dsp voc", _spec(r"^dsp voc (dmr frames|p25 locks)|^\?$", 4)),
     ("dsp", _spec(r"^firmware ", 4)),
     ("phy trace", _spec(r"^phy trace \d+ flips", 4)),

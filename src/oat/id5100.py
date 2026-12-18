@@ -518,6 +518,8 @@ def flash_command(flasher: dict, part: str, image: Path, port: str) -> list:
     """
     cmd = list(flasher["command"]) if isinstance(flasher["command"], list) \
         else str(flasher["command"]).split()
+    cmd = [str(Path(c).expanduser()) if str(c).startswith("~") else str(c)
+           for c in cmd]
     updater = str(Path(flasher.get("updater", "")).expanduser())
     if part == "main":
         args = ["id5100", "flash-main", str(image), "--enter-loader", "cat",
@@ -913,3 +915,16 @@ def rise_over_room(x: np.ndarray, rate: int, quiet_s: float = 0.5,
     loud = float(np.percentile(lv, 90)) if k else room
     return {"room_dbfs": round(room, 1), "call_dbfs": round(loud, 1),
             "rise_db": round(loud - room, 1)}
+
+
+def parse_apc_level(lines: list[str]) -> str | None:
+    """
+    The power level `txd` says the last key-up used ("tx apc level 2
+    (Low)"), in firmware that reports it; None otherwise.
+    """
+    for line in lines:
+        m = re.match(r"tx apc level (\d+)(?: \((\w+)\))?", line)
+        if m:
+            return m.group(2) or {"0": "High", "1": "Mid", "2": "Low"}.get(
+                m.group(1), m.group(1))
+    return None

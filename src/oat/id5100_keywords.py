@@ -33,6 +33,8 @@ from oat.console import ConsoleTimeout, make_console
 # int8 IQ at 2.4 MS/s with the channel 200 kHz above the HackRF's centre
 VECTOR_RATE = 2400000
 VECTOR_SHIFT_HZ = 200000
+# This repository's ID-5100 scripts (txdecode.py, pagate.py, build-callgen.sh)
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "id5100"
 # How long a vector may take to play: the longest is 13.4 s
 VECTOR_TIMEOUT_S = 40.0
 # The capture of a key-up: 6 s at 2.4 MS/s, started this long before it
@@ -158,6 +160,35 @@ class ControlKeywords:
                                      self.radio_console("dsp"),
                                      self.radio_console("call"),
                                      self.radio_console("phy"))
+
+    @keyword
+    def reboot_radio(self, timeout_s: float = 30.0) -> bool:
+        """
+        Restart the main and the DSP as at power-on (the console's `reboot`,
+        in firmware that has it), then wait for the console and the DSP to
+        answer. Returns False, changing nothing, where the console doesn't
+        know the command.
+        """
+        c = self._need_control()
+        if self._sim():
+            self.control.radio.dmr = 0
+            return True
+        lines = c.command("reboot", timeout_s=5, check=False,
+                          end=r"^\?$|OpenRTX radio")
+        if lines and lines[-1] == "?":
+            return False
+        deadline = time.monotonic() + float(timeout_s)
+        while time.monotonic() < deadline:
+            time.sleep(1.0)
+            try:
+                fw = id5100.parse_dspfw_check(c.command("dspfw check"))
+            except Exception:
+                continue
+            if fw.get("firmware") == "ORTX":
+                self._record("reboot", dsp=fw.get("version"))
+                return True
+        raise AssertionError(f"the radio didn't come back within "
+                             f"{timeout_s:g} s of reboot")
 
     @keyword("Radio IDs")
     def radio_ids(self) -> dict:
@@ -394,6 +425,8 @@ class ControlKeywords:
             try:
                 voc = self.control.command("dsp voc", check=False)
                 dsp = self.control.command("dsp", check=False)
+                m17 = self.control.command("dsp m17", check=False,
+                                           end=r"^m17 rtx call ")
             except Exception:
                 return
             c = id5100.parse_counters(voc, [], dsp, [], [])
@@ -401,8 +434,12 @@ class ControlKeywords:
                 codecs.add(c["codec"])
                 overlays.add(c.get("overlay"))
             # The speaker mid-call: wanted, playing, and the AF switches
-            speaker.append({"spk": c.get("spk"), "af": c.get("af"),
-                            "route_played": c.get("route", {}).get("played")})
+            speaker.append({
+                "spk": c.get("spk"), "af": c.get("af"),
+                "route": c.get("route"), "codec": c.get("codec"),
+                "voc_now": next((x for x in voc
+                                 if x.startswith("dsp voc now")), None),
+                "m17": [x for x in m17 if x.startswith("m17 ")]})
 
         seconds = self._play_vector(name, hz, watch)
         if self._sim() and name == "m17_call":
@@ -582,9 +619,13 @@ class ControlKeywords:
                      None)
         if keyed is None or not keyed.endswith("keyed 1"):
             raise AssertionError("the radio didn't key: " + " | ".join(report))
+        apc = id5100.parse_apc_level(report)
+        if apc is not None and apc.lower() != "low":
+            raise AssertionError(f"the key-up ran at {apc}, not Low "
+                                 "(txd's apc level): stop and check the bench")
         level = id5100.keyed_level(path)
         result = {"mode": mode, "receiver": receiver, "console": report,
-                  "capture": path.name, **level}
+                  "capture": path.name, "apc_level": apc, **level}
         if mode == "m17":
             result["decode"] = self._decode_m17(path)
         else:
@@ -605,10 +646,17 @@ class ControlKeywords:
         return result
 
     def _decode_txdecode(self, path: Path, mode: str) -> dict:
-        tool = self._tool("txdecode")
+        """
+        scripts/id5100/txdecode.py (or the bench's id5100.txdecode) with the
+        bench's callgen (id5100.callgen; build it with build-callgen.sh).
+        """
+        tool = self._tool("txdecode", required=False) or SCRIPTS / "txdecode.py"
         out = self.run_dir / path.stem
-        r = subprocess.run([sys.executable, str(tool), str(path), mode, str(out)],
-                           capture_output=True, text=True, timeout=600)
+        cmd = [sys.executable, str(tool), str(path), mode, str(out)]
+        callgen = self._tool("callgen", required=False)
+        if callgen is not None:
+            cmd += ["--callgen", str(callgen)]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         text = r.stdout + r.stderr
         logger.info(text)
         return id5100.parse_txdecode(text)

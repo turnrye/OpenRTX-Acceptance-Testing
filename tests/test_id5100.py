@@ -285,3 +285,14 @@ def test_rise_over_room():
     assert 18 < r["rise_db"] < 22
     assert id5100.rise_over_room(np.concatenate([room, room]), rate)[
         "rise_db"] < 3
+
+
+def test_apc_level_and_flasher_home():
+    assert id5100.parse_apc_level(["tx apc level 2 (Low)"]) == "Low"
+    assert id5100.parse_apc_level(["tx apc level 0"]) == "High"
+    assert id5100.parse_apc_level(["tx reg6=255"]) is None
+    cmd = id5100.flash_command({"command": ["node", "~/f/cli.mjs"]}, "dsp",
+                               "b.bin", "/dev/x")
+    assert not cmd[1].startswith("~")
+    st = id5100.parse_st(["txpwr 5000 Low"])
+    assert st["tx_power_mw"] == 5000 and st["tx_level"] == "Low"

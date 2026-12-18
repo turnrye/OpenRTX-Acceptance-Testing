@@ -23,10 +23,13 @@ Test Tags         rx    needs:control    needs:sdr
 *** Test Cases ***
 DMR First Call After Boot
     [Documentation]    RX-1: the first DMR call the radio hears after booting plays
-    ...                all its frames. Skips when the radio has already decoded DMR
-    ...                since it booted: run after flashing (--include flash), or
-    ...                after a power cycle.
+    ...                all its frames. The radio reboots first where its console has
+    ...                `reboot`; otherwise the test skips when the radio has already
+    ...                decoded DMR since it booted (run it after flashing, or after a
+    ...                power cycle).
     [Tags]    mode:dmr    full    boot
+    ${c}=    Radio Counters
+    IF    ${c}[dmr][frames] > 0    Reboot Radio
     Tune    70cm    dmr
     Set Radio IDs    cc 1
     ${c}=    Radio Counters

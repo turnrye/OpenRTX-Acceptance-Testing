@@ -124,12 +124,13 @@ operator:
 #  m17_speech: <kit>/speech_ve9qrp_10s.wav
 #  m17_tx_check: <kit>/m17_tx_check.py
 #  m17_carrier_db: 12              # cut M17 key-ups this far over the floor
-#  txdecode: <path>/txdecode.py
-#  m17selftest: <id5100-dsp>/tools/m17selftest.py
-#  physelftest: <kit>/tools/physelftest.py
+#  callgen: ~/workspace/id5100-bench-tools/bin/callgen   # scripts/id5100/build-callgen.sh
+#  #txdecode: <path>/txdecode.py   # default: scripts/id5100/txdecode.py
+#  m17selftest: ~/workspace/id5100-dsp-codec2/tools/m17selftest.py
+#  physelftest: ~/workspace/id5100-dsp-codec2/tools/physelftest.py
 #  cache: ~/.cache/oat-id5100      # the generated M17 call, never published
 #  flasher:
-#    command: [node, <openrtx-flasher>/cli/dist/openrtx-flasher.mjs]
-#    cwd: <openrtx-flasher>
+#    command: [node, ~/workspace/openrtx-web-flasher-id5100-dsp/cli/dist/openrtx-flasher.mjs]
+#    cwd: ~/workspace/openrtx-web-flasher-id5100-dsp
 #    updater: <path>/5100_firmup_release_e7.zip
 #    settle_s: 10                  # after each image, for the radio to boot

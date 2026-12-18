@@ -288,6 +288,20 @@ cycles, the heap, carrier levels) as Markdown.
   every key-up, and refuses it otherwise. Captures are decoded by the tools the bench file names
   (`id5100.txdecode`, `id5100.m17_tx_check`), the M17 one on the keyed span cut at
   `id5100.m17_carrier_db` over the floor, since the tool's own 20 dB misses a capture 19 dB over.
+- **Bench tools.** Each lives where it outlasts any one session, and the bench file's `id5100`
+  section names it:
+
+  | Tool | Where |
+  |---|---|
+  | Call vectors | `~/workspace/id5100-kits/callvectors` |
+  | `m17_hackrf_iq.py`, `m17_tx_check.py`, the speech clip | a kit that ships them, such as `~/workspace/id5100-kits/c2-dmr-cbdde5f70` |
+  | `txdecode.py` (P25, D-STAR, DMR key-ups), `pagate.py` (PA gating) | this repository, `scripts/id5100/` |
+  | `callgen`, which `txdecode.py` runs | `~/workspace/id5100-bench-tools/bin/callgen`, built by `scripts/id5100/build-callgen.sh` from the callvectors kit's sources and their pinned public dependencies |
+  | `m17selftest.py`, `physelftest.py` | id5100-dsp's `codec2-dsp` worktree, `~/workspace/id5100-dsp-codec2/tools/` (`git pull --ff-only` to follow a kit) |
+  | The flasher CLI | `~/workspace/openrtx-web-flasher-id5100-dsp` (branch `feat/id5100-flash-dsp-c2`, `npm ci`), run as `node <it>/cli/dist/openrtx-flasher.mjs` |
+
+  The console, microphone and chirp helpers of the hand-run bench are `oat.console` and
+  `oat.id5100` now.
 - **Kits.** `Flash Kit` checks a kit's `SHA256SUMS`, and refuses a kit whose README doesn't report a
   QEMU pass for its main or head (N/M at least `qemu_min_ratio`, each failure named as known or
   pre-existing), or doesn't give a DSP image's flash CRC and host self-test hashes. It puts the
