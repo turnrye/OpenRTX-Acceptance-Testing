@@ -169,6 +169,10 @@ def test_qemu_gate():
     assert "under" in id5100.qemu_gate(low)["reason"]
     assert not id5100.qemu_gate("# Kit\nnothing\n")["ok"]
     assert id5100.qemu_gate("**QEMU** (`qemu.txt`): **166/166**.\n")["ok"]
+    prose = ("## QEMU\n\nMain + head: **195/196.** The one failure is \"DSP "
+             "restart\". Q's kit fails the same check, so it predates this "
+             "round; it is open.\n")
+    assert id5100.qemu_gate(prose)["ok"]
 
 
 def test_dsp_gate():

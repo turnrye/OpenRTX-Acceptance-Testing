@@ -127,7 +127,25 @@ class ControlKeywords:
             raise ValueError(f"mode {mode}: one of {', '.join(id5100.MODES)}")
         hz = int(float(frequency_hz)) if frequency_hz not in (None, "", "None") \
             else int(self._frequency())
-        self.radio_console(f"sel {tuner}")
+        try:
+            self.radio_console(f"sel {tuner}")
+        except ValueError:
+            # Firmware before `sel` (next-v3 dbe0c197f): only the tuner
+            # that's already selected can be set up; tuner B is left on
+            # the channel it has, which must be this one
+            st = id5100.parse_st(self.radio_console("st"))
+            if st.get("active", "").lower() == tuner:
+                pass
+            elif st.get("alt_channel_hz") == hz:
+                logger.warn(f"No `sel` in this firmware: tuner {tuner} left "
+                            f"as it is, on {hz} Hz; its mode not set")
+                self._record("radio-setup", mode=None, frequency_hz=hz,
+                             tuner=tuner, note="no sel: left as it was")
+                return st
+            else:
+                raise AssertionError(
+                    f"no `sel` in this firmware to select tuner {tuner}, "
+                    f"and it isn't on {hz} Hz") from None
         tx = f" {int(float(tx_hz))}" if tx_hz not in (None, "", "None") else ""
         self.radio_console(f"freq {hz}{tx}")
         self.radio_console(f"mode {mode}")

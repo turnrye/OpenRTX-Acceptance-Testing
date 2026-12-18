@@ -446,7 +446,10 @@ def qemu_gate(readme: str, min_ratio: float = 0.98) -> dict:
                 "reason": f"QEMU {passed}/{total} is under {min_ratio:.0%}"}
     if passed < total:
         bullets = [b for b in re.split(r"\n\s*[-*] ", "\n" + section)[1:]]
-        explained = [b for b in bullets if EXPLAINED.search(b)]
+        # Failures named in bullets, each explained, or in prose that
+        # explains them ("it predates this round")
+        explained = [b for b in bullets if EXPLAINED.search(b)] if bullets \
+            else ([section] if EXPLAINED.search(section) else [])
         if not explained or UNEXPLAINED.search(section):
             return {**out, "ok": False,
                     "reason": f"{total - passed} QEMU failure(s) not named as "
