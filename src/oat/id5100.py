@@ -325,7 +325,8 @@ def check_keyup(cfg: dict, bench: dict, mode: str, st: dict) -> None:
     """
     Refuse a key-up unless every one of these holds: the bench's antenna
     load is a pad or a dummy load, the mode is one `dv txtest` keys at Low
-    (the firmware's DV rule), the selected tuner's channel is in one of the
+    (the firmware's DV rule; the radio file's keyable_modes, by default
+    M17, P25 and D-STAR), the selected tuner's channel is in one of the
     radio file's transmit ranges, and, where the firmware reports its power
     setting, it is Low. cfg is the radio file's id5100 section.
     """
@@ -334,9 +335,10 @@ def check_keyup(cfg: dict, bench: dict, mode: str, st: dict) -> None:
         raise KeyupRefused(
             f"the bench file's rf_load is {load or 'missing'}: it must say the "
             "radio transmits into a pad or a dummy load (pad, dummy-load)")
-    if mode not in KEYABLE_MODES:
+    keyable = cfg.get("keyable_modes", KEYABLE_MODES)
+    if mode not in keyable:
         raise KeyupRefused(f"mode {mode}: the bench keys only "
-                           f"{', '.join(KEYABLE_MODES)}, which key at Low")
+                           f"{', '.join(keyable)}, which key at Low")
     hz = st.get("channel_hz")
     ranges = cfg.get("tx_ranges_hz", [])
     if hz is None or not any(lo <= hz <= hi for lo, hi in ranges):
@@ -841,6 +843,15 @@ def tone_over_band(x: np.ndarray, rate: int, tone_hz: float) -> float:
     rest = (f > 300) & (f < 3400) & ~near
     return round(float(10 * np.log10(sp[near].max()
                                       / max(np.mean(sp[rest]), 1e-20))), 1)
+
+
+def room_dbfs(x: np.ndarray, rate: int, quiet_s: float = 0.5,
+              frame_s: float = 0.02) -> float:
+    """The room's level: the median 20 ms frame of a recording's start."""
+    n = int(frame_s * rate)
+    k = max(1, min(len(x) // n, int(quiet_s / frame_s)))
+    lv = 10 * np.log10(np.mean(x[: k * n].reshape(k, n) ** 2, axis=1) + 1e-12)
+    return float(np.median(lv))
 
 
 def onset(x: np.ndarray, rate: int, rise_db: float = 15.0,

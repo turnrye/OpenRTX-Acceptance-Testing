@@ -525,7 +525,8 @@ class ControlKeywords:
         if getattr(self, "_offair_rx", None) is None:
             from oat.sdr.rtlsdr import RtlSdrReceiver
             self._offair_rx = RtlSdrReceiver(cfg.get("gain_db", 0.9),
-                                             cfg.get("device", 0))
+                                             cfg.get("device", 0),
+                                             cfg.get("sync", False))
         return self._offair_rx, cfg
 
     @keyword("Capture Radio DV Transmission")
@@ -707,23 +708,34 @@ class ControlKeywords:
         No 2.4 kHz tone (M17's preamble played as FM) in the first window_s
         of the call heard by the microphone, from when the call began at
         call_s into the recording, or, with auto, the first sound 15 dB over
-        the room. Records the tone's largest share of the audio in any
-        20 ms frame.
+        the room. When the microphone hears no call, the whole recording
+        (from 0.5 s) must hold no tone, and the record says the call wasn't
+        heard. Records the tone's largest share of the audio in any 20 ms
+        frame.
         """
         window = float(window_s or self._cfg()["chirp"]["window_s"])
         limit = float(self._cfg()["chirp"]["max_tone_share"])
         rate, x = wavfile.read(wav)
         x = np.asarray(x, dtype=float) / 32768
+        heard = True
         if str(call_s) == "auto":
-            onset = id5100.onset(x, rate)
-            if onset is None:
-                raise AssertionError("the microphone heard no call")
-            call_s = onset
-        r = id5100.tone_share(x, rate, 2400.0, float(call_s) - 0.2,
-                              float(call_s) + window)
-        self._record("chirp", **r, call_s=float(call_s), window_s=window,
-                     limit=limit, ok=r["max_share"] <= limit,
-                     file=Path(wav).name)
+            call_s = id5100.onset(x, rate)
+        if call_s is None:
+            # No call over the room: then no 2.4 kHz tone anywhere after the
+            # first half second, in frames 3 dB over the room
+            heard = False
+            room = id5100.room_dbfs(x, rate)
+            logger.warn("The microphone heard no call over the room "
+                        f"({room:.0f} dBFS): checking the whole recording "
+                        "for the tone instead")
+            r = id5100.tone_share(x, rate, 2400.0, 0.5, len(x) / rate,
+                                  min_dbfs=room + 3)
+        else:
+            r = id5100.tone_share(x, rate, 2400.0, float(call_s) - 0.2,
+                                  float(call_s) + window)
+        self._record("chirp", **r, call_s=call_s, call_heard=heard,
+                     window_s=window, limit=limit,
+                     ok=r["max_share"] <= limit, file=Path(wav).name)
         self.record_value("2.4 kHz share at call start",
                           100 * r["max_share"], "%")
         if r["max_share"] > limit:

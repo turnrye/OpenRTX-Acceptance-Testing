@@ -20,11 +20,18 @@ Suite Setup       Open ID-5100 Bench
 Suite Teardown    Run Keywords    Leave Radio As Found    AND    Close Bench
 Test Tags         tx    needs:control    needs:sdr    full
 
+*** Variables ***
+# After tuning, before keying: the mode's vocoder and PHY set up
+${SETTLE_S}       3
+
 *** Keywords ***
 Key Up And Decode
     [Arguments]    ${mode}    ${receiver}=bench
-    Tune    70cm    ${mode}
+    # The IDs first: setting them reconfigures the radio, and a P25 key-up
+    # within about 2 s of that lost half its frames (2026-12-18)
     IF    $mode == 'p25'    Set Radio IDs    p25 1234567 1234
+    Tune    70cm    ${mode}
+    Wait Seconds    ${SETTLE_S}
     ${r}=    Capture Radio DV Transmission    ${mode}    receiver=${receiver}
     DV Transmission Should Decode    ${r}
     RETURN    ${r}

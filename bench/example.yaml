@@ -116,6 +116,7 @@ operator:
 #  gain_db: 0.9                    # the lowest manual gain
 #  rate: 2400000
 #  ppm: 0.5                        # recorded, against the main receiver
+#  sync: false                     # rtl_sdr -S can drop samples at 2.4 MS/s
 # The ID-5100's tools and files (acceptance/id5100): see the README
 #id5100:
 #  callvectors: ~/workspace/id5100-kits/callvectors

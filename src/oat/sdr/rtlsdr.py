@@ -36,9 +36,13 @@ class RtlSdrReceiver(Receiver):
     # Typical RTL2832U/R820T absolute maximum RF input
     max_input_dbm = 10.0
 
-    def __init__(self, gain_db: float = 0.0, device: int = 0):
+    def __init__(self, gain_db: float = 0.0, device: int = 0,
+                 sync: bool = True):
         self.gain_db = gain_db
         self.device = device
+        # Sync mode can drop samples at 2.4 MS/s; a dongle that doesn't
+        # stall in async mode can leave it off
+        self.sync = sync
         self._proc: subprocess.Popen | None = None
         self._segments: list[Path] = []
         self._restarts = 0
@@ -57,7 +61,8 @@ class RtlSdrReceiver(Receiver):
         self._segments.append(path)
         # Sync mode (-S): in the default async mode some dongles stall when a
         # nearby transmitter keys up
-        cmd = [require_tool("rtl_sdr"), "-S", "-d", str(self.device),
+        cmd = [require_tool("rtl_sdr"), *(["-S"] if self.sync else []),
+               "-d", str(self.device),
                "-f", str(int(center_hz)), "-s", str(int(rate)),
                "-g", str(manual_gain(self.gain_db)), str(path)]
         self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
