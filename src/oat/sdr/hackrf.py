@@ -57,6 +57,15 @@ class HackRFTransmitter(Transmitter):
             stop_process(self._proc)
             self._proc = None
 
+    def wait(self, timeout_s: float) -> bool:
+        if self._proc is None:
+            return True
+        try:
+            self._proc.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            return False
+        return True
+
 
 class HackRFReceiver(Receiver):
     """

@@ -24,7 +24,7 @@ NO = {"n", "no", "fail", "false"}
 class Exchange:
     """One prompt and the operator's answer, kept for the report."""
 
-    kind: str  # instruct, confirm or ask
+    kind: str  # instruct, confirm, ask or plan
     text: str
     answer: str
 
@@ -44,6 +44,10 @@ class Operator(ABC):
         answer = self._prompt("instruct", text)
         self.log.append(Exchange("instruct", text, answer))
         return answer
+
+    def show_plan(self, text: str) -> str:
+        """Show the run's plan before it starts; by default, wait for an OK."""
+        return self.instruct(text)
 
     def confirm(self, text: str) -> tuple[bool, str]:
         """Ask a yes/no question; returns the verdict and any note."""
@@ -136,6 +140,23 @@ class ScriptedOperator(Operator):
         return self.answers.popleft() if self.answers else self.default
 
 
+class UnattendedOperator(Operator):
+    """
+    No one at the bench, for suites that set the radio up themselves (a
+    bench with a control section): the plan is printed and the run goes on;
+    any instruction or question fails the test that asked it.
+    """
+
+    def show_plan(self, text: str) -> str:
+        sys.__stdout__.write(f"\n{text}\n(unattended: starting)\n")
+        sys.__stdout__.flush()
+        self.log.append(Exchange("plan", text, ""))
+        return ""
+
+    def _prompt(self, kind: str, text: str) -> str:
+        raise RuntimeError(f"unattended run, no one to {kind}: {text}")
+
+
 def make_operator(cfg: dict) -> Operator:
     """Operator from a bench 'operator' section."""
     kind = cfg.get("type", "console")
@@ -144,6 +165,8 @@ def make_operator(cfg: dict) -> Operator:
     if kind == "file":
         return FileOperator(Path(cfg.get("directory", "runs/operator")),
                             timeout_s=cfg.get("timeout_s"))
+    if kind == "unattended":
+        return UnattendedOperator()
     if kind == "scripted":
         return ScriptedOperator(cfg.get("answers"), cfg.get("default", "yes"))
     raise ValueError(f"unknown operator type {kind!r}")

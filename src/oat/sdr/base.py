@@ -79,6 +79,13 @@ class Transmitter(ABC):
     def stop(self) -> None:
         """Stop playing."""
 
+    def wait(self, timeout_s: float) -> bool:
+        """
+        Wait up to timeout_s for a file started without repeat to finish
+        playing; True once it has.
+        """
+        return True
+
     @property
     @abstractmethod
     def fmt(self) -> IqFormat:
