@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The ID-5100 suites on the simulated bench:
+#
+#   uv run robot -A bench/sim-id5100.args -v FIRMWARE:sim -v HARDWARE:sim \
+#       -v DSP:9b03e31 -d runs/id5100-sim acceptance/id5100
+
+--prerunmodifier oat.expand.Expand:radios/id5100.yaml
+--variable RADIO:radios/id5100.yaml
+--variable BENCH:bench/sim-id5100.yaml
+--variable CALIBRATION:calibration/sim.yaml

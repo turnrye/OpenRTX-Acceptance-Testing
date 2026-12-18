@@ -127,6 +127,7 @@ audio tests were left out on purpose.
 | `m17/trace.robot` | M17 receive read from the radio's own trace (needs:trace, a trace build from `firmware/m17-trace`): every frame at the bench's level, joining a transmission late (link setup rebuilt from the LICH), back-to-back transmissions, stream and SMS sensitivity sweeps (90% and 50% points), the receive thread's stack, and a soak (tag `long`). No operator after setup |
 | `aprs/rx.robot` | APRS receive (OpenRTX#559): messages to the radio's APRS callsign reach the inbox, matched as an address, stored once, not pushed out by other traffic; full-size frames; deviation and pre-emphasis. The operator reads the inbox; message tags end in the run's tag, so reruns aren't copies |
 | `aprs/performance.robot` | APRS receive performance read from the radio's KISS TNC (needs:tnc): every frame at the bench's level, full-size and escaped frames through the TNC, a sensitivity sweep (90% and 50% points), twist, deviation, short TXDELAY, off-frequency and clock error, back-to-back frames, and a soak (tag `long`). No operator after setup |
+| `id5100/` | The Icom ID-5100, driven through its main CPU's console with no operator: kit flashing (`flash`), the DSP's self-tests against the host's hashes, receive of recorded DMR, P25, D-STAR and M17 calls by the radio's own counters, transmit at Low into the pad decoded, the start-of-call chirp and an FM tone by microphone, and guards (heap, flash CRC, polarity). See [The ID-5100](#the-id-5100) |
 
 On `bench/sim.yaml` the simulated radio transmits what the audio interface plays into its mic,
 plays at its speaker what the simulated transmitter sends, and the transmitter loops back into
@@ -241,6 +242,57 @@ uv run python -m oat.analysis capture.cu8 --rate 250000 --offset 75000 --audio-d
 lists each transmission's carrier offset, peak and RMS deviation, dominant tone, 99% occupied
 bandwidth, and CTCSS tone and deviation. `oat.m17.phy.measure_m17_capture` does the same for M17.
 
+### The ID-5100
+
+`acceptance/id5100/` runs on an Icom ID-5100 with OpenRTX, which the bench sets up itself through
+its main CPU's console (`control: {type: id5100, port: ...}` in the bench file, 38400 8N1;
+`oat.console`): tuner, frequency, split, mode and the digital IDs, then the readouts each test
+checks. The DSP (a C5517 running id5100-dsp) demodulates every digital mode and runs the vocoders,
+so a run names its image too, `-v DSP:<commit>`. With `operator: {type: unattended}` nobody needs
+to be at the bench; a prompt fails its test instead of waiting.
+
+```sh
+# Smoke: the DSP's self-tests and one call in each mode, about 2 minutes
+uv run robot -A bench/<name>.local.args -v FIRMWARE:next-v3-ed96f46be \
+    -v "HARDWARE:Icom ID-5100 <serial>" -v DSP:9b03e31 -v DSP_FLASH_CRC:B2190CB9 \
+    --include smoke -d runs/id5100-smoke acceptance/id5100
+
+# Full, flashing a DSP kit first
+uv run robot -A bench/<name>.local.args ... -v DSP_KIT:~/workspace/id5100-kits/<kit> \
+    -v PHY_HOST:~/workspace/id5100-kits/<kit>/phy-selftest-host.txt \
+    --include flashORfull -d runs/id5100-full acceptance/id5100
+
+# Without hardware: the simulated radio answers as the real one did
+uv run robot -A bench/sim-id5100.args -v FIRMWARE:sim -v HARDWARE:sim -v DSP:9b03e31 \
+    -d runs/id5100-sim acceptance/id5100
+```
+
+`uv run python -m oat.summary <run>` prints a run's pass/fail table and its metrics (the vocoders'
+cycles, the heap, carrier levels) as Markdown.
+
+- **Tags.** `smoke` and `full` pick the depth, `flash` the optional first step; `mode:<mode>`, `rx`,
+  `tx`, `guard`, `polarity`. What a test needs from the bench: `needs:control` (the console),
+  `needs:sdr` (the HackRF playing calls and capturing key-ups), `needs:mic` (a microphone by the
+  radio's speaker: `mic: {type: coreaudio, device: MacBook Pro Microphone}`, named because the
+  index moves when a phone connects), `needs:rtlsdr-offair` (an RTL-SDR hearing the radio's leakage
+  off-air, `offair:`; its level is uncalibrated, for decoding only), `needs:flasher` and
+  `needs:physelftest`.
+- **Calls.** The receive tests play the call vectors (`id5100.callvectors` in the bench file: int8
+  IQ at 2.4 MS/s, the channel 200 kHz above the HackRF's centre) and an M17 call made once by the
+  kit's `m17_hackrf_iq.py` into `id5100.cache`. The radio's counters (`dsp voc`, `dsp m17 st`, `dsp`,
+  `call`) are read before and after; the limits are the radio file's `id5100.rx`.
+- **Transmit.** Only at Low, only into the pad or dummy load the bench file declares
+  (`rf_load: pad`), only in the digital modes the console's `dv txtest` keys at Low, and only on
+  the radio file's amateur ranges. The bench sets `txpwr` to Low and checks each of these before
+  every key-up, and refuses it otherwise. Captures are decoded by the tools the bench file names
+  (`id5100.txdecode`, `id5100.m17_tx_check`), the M17 one on the keyed span cut at
+  `id5100.m17_carrier_db` over the floor, since the tool's own 20 dB misses a capture 19 dB over.
+- **Kits.** `Flash Kit` checks a kit's `SHA256SUMS`, and refuses a kit whose README doesn't report a
+  QEMU pass for its main or head (N/M at least `qemu_min_ratio`, each failure named as known or
+  pre-existing), or doesn't give a DSP image's flash CRC and host self-test hashes. It puts the
+  radio in FM, flashes the DSP, then the main and head, with the flasher the bench file names
+  (`id5100.flasher`), and checks the DSP's flash CRC afterwards.
+
 ## Sharing results
 
 Runs stay local. To publish one as evidence (a release's acceptance run, or the run behind a merged
@@ -277,6 +329,6 @@ links to the suite on `main` instead, so push before you run.
 | `scripts/export-run.sh` | Adds a run to `results/` |
 | `scripts/m17-reference-vectors.py` | Writes the M17 test vectors from a libm17 build |
 | `firmware/m17-trace/` | The M17 receive trace: a test-only addition to OpenRTX and the script that builds it into an image |
-| `src/oat/` | The Robot library: SDR and VNA backends, signals, FM and M17 analysis, audio, operator, keywords, modifiers, calibration and comparison tools |
+| `src/oat/` | The Robot library: SDR and VNA backends, signals, FM and M17 analysis, audio, operator, radio consoles (`console.py`, the ID-5100's in `id5100.py`), keywords, modifiers, calibration, comparison and summary tools |
 | `tests/` | Unit tests of the library (`uv run pytest`) |
 | `docs/DESIGN.md` | Goals and how the pieces fit |

@@ -1,0 +1,80 @@
+# SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Icom ID-5100 running OpenRTX (the fork's id5100 branches): a main CPU
+# (RX610) with a console the bench drives, a head (STM32), and a TI C5517
+# DSP running id5100-dsp, which demodulates every digital mode and runs the
+# vocoders. The suites in acceptance/id5100/ set the radio up through the
+# console (the bench file's control section); nobody touches the radio.
+name: Icom ID-5100
+max_tx_power_dbm: 47          # High, 50 W; the suites key only at Low
+# The DSP is flashed apart from the main and head, so every run names its
+# image: -v DSP:<id5100-dsp commit>, as its hello reports it (dspfw check)
+dsp_image: true
+
+bands:
+  70cm:
+    frequency_hz: 446000000
+  2m:
+    frequency_hz: 145500000
+modes: [fm, m17, dmr, p25, dstar]
+
+# Acceptance criteria for the ID-5100's own checks, from the bench runs of
+# 2026-12-18 on next-v3 ed96f46be with DSP 9b03e31, unless a line says
+# otherwise.
+id5100:
+  # The DSP's self-tests must reproduce the host's results bit for bit
+  # (id5100-dsp make c2-ref, ambe2-ref, imbe-ref; the DSP kits' READMEs)
+  selftest:
+    c2: {codec: 4, vec: 960A228E, enc: F5008595, dec: F286C344}
+    ambe2: {codec: 3, vec: 690B6D67, enc: E64B86B8, dec: 1E5A8F41}
+    imbe: {enc: E23DA007, dec: 892340D0}
+  # The call vectors (id5100-kits/callvectors/manifest.json): each carries
+  # 504 voice frames. P25 played 486 of them on the bench (the first LDU's
+  # frames are spent locking); D-STAR's FEC histogram counts frames with
+  # 0 bits corrected first, so a clean call has all 504 there
+  rx:
+    dmr:
+      frames: 504
+      call: {src: 1234567, dst: 9}
+    dstar:
+      frames: 504
+      call: {src_name: N0CALL, src_ext: TEST, dst_name: CQCQCQ, rpt1: DIRECT,
+             rpt2: DIRECT, text: OPENRTX ID5100 TEST}
+    p25:
+      min_played: 480
+      call: {src: 1234567, dst: 1234}
+    m17:
+      codec: 4                # Codec 2 on the DSP, not the main's fallback
+  # What each key-up must decode to (txdecode.py, m17_tx_check.py): the
+  # radio's IDs (callsign N0CALL, P25 unit 1234567 to talkgroup 1234, set
+  # by the suite) and no FEC errors. P25's HDU TG and NAC counts are left
+  # out: txdecode keeps the last HDU, and the decoder flywheels four empty
+  # ones on the carrier after the TDU (Agent A, 2026-12-18)
+  tx:
+    p25: {src: 1234567, dst: 1234, lc_bad: 0, tdu: 1, imbe_fec_errors: 0}
+    dstar: {header_crc_ok: 1, my: N0CALL, ur: CQCQCQ, rpt1: DIRECT,
+            rpt2: DIRECT, voice_bit_errors: 0, end: 1}
+    m17: {source: N0CALL}
+  # Key-ups: Low only (txpwr under 12 W selects it; the firmware keys the
+  # digital modes at Low regardless), on the amateur bands only
+  low_power_mw: 5000
+  tx_ranges_hz: [[144000000, 148000000], [420000000, 450000000]]
+  # A repeater split for the BS call: the radio listens on the band's
+  # frequency and would transmit this far from it
+  repeater_split_hz: -5000000
+  # The heap's least free since boot after a full mode cycle: the main's
+  # Codec 2 needs about 49 KB of it mid-call, and QEMU's margin is 6 KB
+  # (next-v3 README); the bench read 33,792 B after a day of calls
+  min_heap_low_bytes: 6000
+  # The start-of-call chirp (the other tuner playing M17's preamble as FM):
+  # the largest share a 2.4 kHz tone may take of any loud 20 ms frame in
+  # the call's first 300 ms
+  chirp: {window_s: 0.3, max_tone_share: 0.15}
+  # A 1 kHz FM tone heard by the microphone: its bin over the rest of the
+  # voice band
+  fm_tone_min_db: 20
+  # The flash gate for kits with main or head images: their README's QEMU
+  # result, as a fraction of checks passed, every failure named
+  qemu_min_ratio: 0.98

@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 OpenRTX Contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# A simulated ID-5100 bench: the radio's console answers as the radio did on
+# the bench (oat.id5100.SimID5100), and the calls it "hears" move its counters
+# as clean calls did, so acceptance/id5100 runs without hardware. Transmit,
+# the microphone and the self-test tools need the real bench: those tests
+# skip.
+station: sim
+receiver:
+  type: sim
+  rate: 2400000
+transmitter:
+  type: sim
+  rate: 2400000
+operator:
+  type: unattended
+rf_load: pad
+control:
+  type: sim

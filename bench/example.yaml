@@ -93,3 +93,42 @@ operator:
 #    reference_deviation_hz: 3000  # 1 kHz tone, 60% of 25 kHz deviation
 #    #reference_level_dbm: -60     # with a calibrated transmitter
 #    note: start near 12 o'clock   # shown to the operator
+
+# A radio the bench drives itself through its console, for the tests tagged
+# needs:control (acceptance/id5100): the ID-5100's main CPU at 38400 8N1.
+# With it, operator type: unattended runs with nobody at the bench.
+#control:
+#  type: id5100                    # or sim, the simulated ID-5100
+#  port: /dev/cu.usbserial-A105Z7MM
+#  baud: 38400
+# What the radio's antenna port transmits into. Suites that key the radio
+# themselves refuse to unless it is a pad or a dummy load.
+#rf_load: pad                      # pad or dummy-load
+# A microphone by the radio's speaker (needs:mic), by its sox device name
+#mic:
+#  type: coreaudio
+#  device: MacBook Pro Microphone
+#  rate: 48000
+# An RTL-SDR hearing the radio off-air, outside the RF chain
+# (needs:rtlsdr-offair): uncalibrated, for decoding only
+#offair:
+#  type: rtlsdr
+#  gain_db: 0.9                    # the lowest manual gain
+#  rate: 2400000
+#  ppm: 0.5                        # recorded, against the main receiver
+# The ID-5100's tools and files (acceptance/id5100): see the README
+#id5100:
+#  callvectors: ~/workspace/id5100-kits/callvectors
+#  m17_iq: <kit>/m17_hackrf_iq.py
+#  m17_speech: <kit>/speech_ve9qrp_10s.wav
+#  m17_tx_check: <kit>/m17_tx_check.py
+#  m17_carrier_db: 12              # cut M17 key-ups this far over the floor
+#  txdecode: <path>/txdecode.py
+#  m17selftest: <id5100-dsp>/tools/m17selftest.py
+#  physelftest: <kit>/tools/physelftest.py
+#  cache: ~/.cache/oat-id5100      # the generated M17 call, never published
+#  flasher:
+#    command: [node, <openrtx-flasher>/cli/dist/openrtx-flasher.mjs]
+#    cwd: <openrtx-flasher>
+#    updater: <path>/5100_firmup_release_e7.zip
+#    settle_s: 10                  # after each image, for the radio to boot

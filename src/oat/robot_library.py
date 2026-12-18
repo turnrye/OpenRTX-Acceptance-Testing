@@ -23,6 +23,7 @@ from oat import audio as audio_mod
 from oat.analysis import demodulated_audio, measure_capture, to_analysis_rate
 from oat.calibration import load_calibration
 from oat.config import check_receiver_safe, load_yaml
+from oat.id5100_keywords import ControlKeywords
 from oat.iq import IqFormat, clipped_fraction, write_iq
 from oat.kiss import make_tnc
 from oat import trace as trace_mod
@@ -117,7 +118,7 @@ def suite_commit() -> str:
 
 
 @library(scope="SUITE", auto_keywords=False)
-class OpenRTXAcceptance:
+class OpenRTXAcceptance(ControlKeywords):
     """
     Keywords to drive a bench: SDRs that transmit into and capture from the
     radio under test, and an operator for what can't be automated yet.
@@ -250,6 +251,8 @@ class OpenRTXAcceptance:
         self.trace = make_trace(self.bench.get("trace"),
                                 self.run_dir / "trace.log",
                                 getattr(self.receiver, "clock", None))
+        # The radio's console, when the bench drives it, to console.log
+        self._open_control()
         # Shown in Robot's report, and filterable in robotframework-dashboard
         cal = self.calibration.summary()
         for name, value in (
@@ -269,7 +272,7 @@ class OpenRTXAcceptance:
                   if self.audio_mixer else ()),
                 ("Suite commit", self.commit)):
             BuiltIn().set_suite_metadata(name, value, top=True)
-        self.operator.instruct(self._plan_summary())
+        self.operator.show_plan(self._plan_summary())
 
     def start_suite(self, data, result):
         """Listener: note the tests this run will execute."""
@@ -435,6 +438,7 @@ class OpenRTXAcceptance:
             self.tnc.close()
         if self.trace is not None:
             self.trace.close()
+        self._close_control()
         if self.run_dir is None:
             return
         report = {
@@ -457,6 +461,9 @@ class OpenRTXAcceptance:
             **({"tnc_junk": self.tnc.junk} if self.tnc is not None else {}),
             **({"trace_build": self.trace.label}
                if self.trace is not None else {}),
+            **({"control": self.bench["control"]["type"],
+                "console": self.control.transcript}
+               if self.control is not None else {}),
             "operator": self.operator.exchanges(),
         }
         text = scrub(json.dumps(report, indent=2, default=plain))
