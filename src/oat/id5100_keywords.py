@@ -422,14 +422,17 @@ class ControlKeywords:
 
     @keyword
     def receive_call_vector(self, name: str, frequency_hz=None,
-                            settle_s: float = 1.5) -> dict:
+                            settle_s: float = 1.5, hold_volume=None) -> dict:
         """
         Play one recorded call (dmr_call, dmr_call_bs, p25_call, dstar_call,
         or m17_call) into the radio with the bench's transmitter on
         frequency_hz (the current band's without it), and return the
         counters' change over it (delta), the counters after (after), the
         call the radio reports, and, for M17, the vocoder codecs seen
-        mid-call. Records it all.
+        mid-call and the speaker's state. With hold_volume, band A's volume
+        is set with `vol a <hold_volume>` at every mid-call poll (the
+        console's scale, not the attenuation code `dsp` reports). Records it
+        all.
         """
         self._need_control()
         hz = int(float(frequency_hz)) if frequency_hz not in (None, "", "None") \
@@ -441,6 +444,9 @@ class ControlKeywords:
             if name != "m17_call":
                 return
             try:
+                if hold_volume not in (None, "", "None"):
+                    self.control.command(f"vol a {int(hold_volume)}",
+                                         check=False)
                 voc = self.control.command("dsp voc", check=False)
                 dsp = self.control.command("dsp", check=False)
                 m17 = self.control.command("dsp m17", check=False,
@@ -818,26 +824,141 @@ class ControlKeywords:
                 f" of a 20 ms frame at {r['at_s']:.2f} s (limit "
                 f"{100 * limit:.0f}%)")
 
+    def _band(self, wav: str) -> dict:
+        rate, x = wavfile.read(wav)
+        return id5100.band_levels(np.asarray(x, dtype=float) / 32768, rate)
+
+    @keyword
+    def measure_speaker_references(self) -> dict:
+        """
+        The speaker's level references, by the microphone, with the radio's
+        volume as it is: a 1 kHz FM tone at 3 kHz deviation from the bench's
+        transmitter (the analog path) and a 1 kHz tone the DSP plays itself
+        (`tone 1000 2000`, the DSP's path to the speaker). Later audibility
+        checks compare a call with them as well as with the room, so a quiet
+        call and a missing one read differently. Records the volume code.
+        """
+        self._mic()
+        refs = {}
+        self.set_up_radio("fm")
+        self.start_transmitting_fm_tone(3000, 1000)
+        try:
+            time.sleep(1.0)
+            wav = self.start_mic_recording(3, "ref-fm-tone")
+            self.wait_mic_recording()
+        finally:
+            self.stop_transmitting()
+        refs["fm_tone"] = self._band(wav)
+        time.sleep(1.0)
+        wav = self.start_mic_recording(3.5, "ref-dsp-tone")
+        time.sleep(0.5)
+        reply = self.control.command("tone 1000 2000", check=False,
+                                     timeout_s=4, end=r"^ok$|^\?$|ERR|tone")
+        af = id5100.parse_counters([], [], self.control.command(
+            "dsp", check=False), [], []).get("af", {})
+        self.wait_mic_recording()
+        refs["dsp_tone"] = {**self._band(wav), "reply": reply,
+                            "af_a": af.get("A")}
+        self._speaker_refs = refs
+        self._record("speaker-reference", **refs)
+        for k, v in refs.items():
+            if v.get("peak_dbfs") is not None:
+                self.record_value(f"{k.replace('_', ' ')} reference",
+                                  v["peak_dbfs"], "dBFS")
+        return refs
+
     @keyword
     def call_should_be_audible(self, wav: str, min_db=None) -> dict:
         """
         The radio's speaker played the call: the microphone's recording
         rises at least min_db (the radio file's audible_min_db) over the
-        room it heard before the call. A silent speaker fails.
+        room it heard before the call, and, once Measure Speaker References
+        has run, comes within audible_max_below_ref_db of the DSP's own
+        tone (else of the FM tone). The message tells a call nobody heard
+        from one played too quietly.
         """
-        min_db = float(min_db or self._cfg()["audible_min_db"])
+        cfg = self._cfg()
+        min_db = float(min_db or cfg["audible_min_db"])
         rate, x = wavfile.read(wav)
-        r = id5100.rise_over_room(np.asarray(x, dtype=float) / 32768, rate)
+        x = np.asarray(x, dtype=float) / 32768
+        r = id5100.rise_over_room(x, rate)
+        band = id5100.band_levels(x, rate)
+        refs = getattr(self, "_speaker_refs", None) or {}
+        ref_name = next((k for k in ("dsp_tone", "fm_tone")
+                         if (refs.get(k) or {}).get("peak_dbfs") is not None),
+                        None)
+        below = None
+        if ref_name:
+            below = round(refs[ref_name]["peak_dbfs"] - band["peak_dbfs"], 1)
+        max_below = float(cfg.get("audible_max_below_ref_db", 15))
+        ok_room = r["rise_db"] >= min_db
+        ok_ref = below is None or below <= max_below
         self._record("limit", field="call_rise_over_room_db",
-                     value=r["rise_db"], minimum=min_db,
-                     ok=r["rise_db"] >= min_db, file=Path(wav).name, **r)
+                     value=r["rise_db"], minimum=min_db, ok=ok_room,
+                     file=Path(wav).name, band=band, reference=ref_name,
+                     below_reference_db=below, max_below_db=max_below, **r)
         self.record_value("call over the room", r["rise_db"], "dB")
-        if r["rise_db"] < min_db:
+        if below is not None:
+            self.record_value(f"call below the {ref_name.replace('_', ' ')}",
+                              below, "dB")
+        if not (ok_room and ok_ref):
+            what = ("absent: no rise over the room" if r["rise_db"] < 3
+                    else "quiet")
+            ref = (f", {below:.1f} dB under the {ref_name.replace('_', ' ')} "
+                   f"reference (limit {max_below:g} dB)"
+                   if below is not None else "")
             raise AssertionError(
-                f"the call rose {r['rise_db']:.1f} dB over the room "
-                f"({r['room_dbfs']:.0f} dBFS), under {min_db:g} dB: the "
-                "speaker didn't play it")
+                f"the call is {what}: {r['rise_db']:.1f} dB over the room "
+                f"({r['room_dbfs']:.0f} dBFS; limit {min_db:g} dB){ref}")
         return r
+
+    @keyword
+    def speaker_level_should_track_volume(self, settings=None) -> dict:
+        """
+        The speaker's level follows the volume: an M17 call is received at
+        each of band A's volume settings (`vol a <n>`, comma separated, the
+        console's scale), held through the call, and the microphone's level
+        at the loudest setting must exceed the quietest by the radio file's
+        volume_tracking.min_db when the attenuation codes `dsp` reports are
+        min_code_spread apart. Audio that only leaks past the speaker
+        amplifier doesn't follow the volume and fails.
+        """
+        cfg = self._cfg()["volume_tracking"]
+        settings = [s.strip() for s in str(settings or cfg["settings"])
+                    .split(",") if s.strip()]
+        points = []
+        for n in settings:
+            self.set_up_radio("m17")
+            wav = self.start_mic_recording(16, f"volume-{n}")
+            time.sleep(1.0)
+            r = self.receive_call_vector("m17_call", hold_volume=n)
+            wav = self.wait_mic_recording()
+            codes = [((s.get("af") or {}).get("A") or {}).get("vol")
+                     for s in r.get("speaker_seen", [])
+                     if ((s.get("spk") or {}).get("playing"))]
+            code = max(set(codes), key=codes.count) if codes else None
+            band = self._band(wav)
+            points.append((code, band["peak_dbfs"]))
+            self._record("volume-point", setting=n, code=code, **band,
+                         file=Path(wav).name)
+        t = id5100.volume_tracking(points)
+        need = t["spread_codes"] >= int(cfg["min_code_spread"])
+        ok = (not need) or (t["rise_db"] is not None
+                            and t["rise_db"] >= float(cfg["min_db"]))
+        self._record("limit", field="volume_tracking_db", value=t["rise_db"],
+                     minimum=float(cfg["min_db"]), ok=ok, **t)
+        if t["rise_db"] is not None:
+            self.record_value("level over the volume range", t["rise_db"],
+                              "dB")
+        if not need:
+            BuiltIn().skip(f"the volume codes only spread "
+                           f"{t['spread_codes']}: pick settings further apart")
+        if not ok:
+            raise AssertionError(
+                f"the speaker's level moved {t['rise_db']} dB over "
+                f"{t['spread_codes']} volume codes (want at least "
+                f"{cfg['min_db']} dB): it doesn't follow the volume")
+        return t
 
     @keyword
     def recording_should_have_tone(self, wav: str, tone_hz: float = 1000.0,

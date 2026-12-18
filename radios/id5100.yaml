@@ -76,6 +76,16 @@ id5100:
   # frames over the room before it (M17 voice read -21 dBFS over a -52 room
   # on dbe0c197f, 2026-12-18; a silent speaker stays at the room)
   audible_min_db: 10
+  # ... and within this much of the speaker's level references, measured
+  # the same way in the same room (Measure Speaker References): the DSP's own
+  # 1 kHz tone, else an FM 1 kHz tone at 3 kHz deviation. Provisional: speech
+  # sits under a steady tone; tighten once a good build is measured
+  audible_max_below_ref_db: 15
+  # The speaker's level must follow the volume: received M17 at two of the
+  # console's `vol a` settings (26 and 69 gave attenuation codes 69 and 30 on
+  # ed96f46be), the loudest at least min_db over the quietest when the codes
+  # are min_code_spread apart. Provisional until the M61545's step is known
+  volume_tracking: {settings: "26,69", min_db: 6, min_code_spread: 20}
   # A 1 kHz FM tone heard by the microphone: its bin over the rest of the
   # voice band
   fm_tone_min_db: 20

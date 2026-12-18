@@ -16,6 +16,16 @@ Suite Teardown    Run Keywords    Leave Radio As Found    AND    Close Bench
 Test Tags         rx    needs:control    needs:sdr    needs:mic    full
 
 *** Test Cases ***
+Speaker References
+    [Documentation]    AUDIO-R: the speaker's level references in this room at this
+    ...                volume: an FM 1 kHz tone (the analog path) and the DSP's own
+    ...                1 kHz tone (`tone`), both by the microphone. The audibility
+    ...                checks after it compare calls with them, so "quiet" and
+    ...                "absent" read differently.
+    [Tags]    mode:fm    smoke    guard
+    Use Band    70cm
+    Measure Speaker References
+
 M17 Call Is Audible
     [Documentation]    AUDIO-0: an M17 call received on tuner A is played by the
     ...                speaker: the microphone hears it at least the radio file's
@@ -42,6 +52,16 @@ M17 Call Starts Without A Chirp
     ${r}=    Receive Call Vector    m17_call
     ${wav}=    Wait Mic Recording
     Call Start Should Have No Preamble Tone    ${wav}
+
+Speaker Level Tracks The Volume
+    [Documentation]    AUDIO-3: received M17 at two volume settings: the louder
+    ...                setting must be louder by the radio file's
+    ...                volume_tracking.min_db. Audio that only leaks past the
+    ...                speaker amplifier doesn't follow the volume.
+    [Tags]    mode:m17    guard
+    Tune    70cm    fm    b
+    Tune    70cm    m17    a
+    Speaker Level Should Track Volume
 
 FM Tone Is Heard
     [Documentation]    AUDIO-2: a 1 kHz tone at 3 kHz deviation in FM, from the bench's

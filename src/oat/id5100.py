@@ -931,3 +931,38 @@ def parse_apc_level(lines: list[str]) -> str | None:
             return m.group(2) or {"0": "High", "1": "Mid", "2": "Low"}.get(
                 m.group(1), m.group(1))
     return None
+
+
+def band_levels(x: np.ndarray, rate: int, lo_hz: float = 300.0,
+                hi_hz: float = 3000.0, frame_s: float = 0.1,
+                quiet_s: float = 0.5) -> dict:
+    """
+    A recording's level in the voice band: the room (the median 100 ms frame
+    of its first quiet_s) and the sound (the 90th percentile frame), dBFS.
+    """
+    from scipy.signal import butter, sosfilt
+    y = sosfilt(butter(4, [lo_hz, hi_hz], btype="band", fs=rate,
+                       output="sos"), x)
+    n = int(frame_s * rate)
+    k = len(y) // n
+    if k < 2:
+        return {"room_dbfs": None, "peak_dbfs": None}
+    lv = 10 * np.log10(np.mean(y[: k * n].reshape(k, n) ** 2, axis=1) + 1e-12)
+    q = max(1, int(quiet_s / frame_s))
+    return {"room_dbfs": round(float(np.median(lv[:q])), 1),
+            "peak_dbfs": round(float(np.percentile(lv, 90)), 1)}
+
+
+def volume_tracking(points: list) -> dict:
+    """
+    How the speaker's level follows the volume code from (code, level dBFS)
+    pairs: the code spread, and the level at the loudest setting (lowest
+    code: it is an attenuation) over the quietest.
+    """
+    pts = sorted((int(c), float(v)) for c, v in points
+                 if c is not None and v is not None)
+    if len(pts) < 2:
+        return {"spread_codes": 0, "rise_db": None}
+    (c_lo, v_lo), (c_hi, v_hi) = pts[0], pts[-1]
+    return {"spread_codes": c_hi - c_lo, "rise_db": round(v_lo - v_hi, 1),
+            "points": pts}

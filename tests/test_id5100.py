@@ -300,3 +300,16 @@ def test_apc_level_and_flasher_home():
     assert not cmd[1].startswith("~")
     st = id5100.parse_st(["txpwr 5000 Low"])
     assert st["tx_power_mw"] == 5000 and st["tx_level"] == "Low"
+
+
+def test_band_levels_and_volume_tracking():
+    rate = 48000
+    rng = np.random.default_rng(4)
+    t = np.arange(rate) / rate
+    x = np.concatenate([rng.normal(scale=0.001, size=rate),
+                        0.1 * np.sin(2 * np.pi * 1000 * t)])
+    b = id5100.band_levels(x, rate)
+    assert b["peak_dbfs"] - b["room_dbfs"] > 30
+    t = id5100.volume_tracking([(69, -42.0), (30, -30.0), (45, -36.0)])
+    assert t["spread_codes"] == 39 and t["rise_db"] == 12.0
+    assert id5100.volume_tracking([(45, -40.0)])["rise_db"] is None

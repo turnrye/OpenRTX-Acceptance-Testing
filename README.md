@@ -288,6 +288,13 @@ cycles, the heap, carrier levels) as Markdown.
   every key-up, and refuses it otherwise. Captures are decoded by the tools the bench file names
   (`id5100.txdecode`, `id5100.m17_tx_check`), the M17 one on the keyed span cut at
   `id5100.m17_carrier_db` over the floor, since the tool's own 20 dB misses a capture 19 dB over.
+- **Audio.** The microphone hears the speaker in a room that may be noisy, so the audio suite first
+  measures two level references at the radio's volume (AUDIO-R): an FM 1 kHz tone through the
+  analog path, and the DSP's own 1 kHz tone (`tone`). A call must rise over the room
+  (`audible_min_db`) and come within `audible_max_below_ref_db` of the references, which tells a
+  missing call from a quiet one. AUDIO-3 receives M17 at two volume settings and requires the
+  level to follow them (`volume_tracking`): audio leaking past the amplifier doesn't. Every M17
+  receive keeps the speaker's state mid-call (`speaker_seen`: spk, af, route, codec, `dsp m17`).
 - **Bench tools.** Each lives where it outlasts any one session, and the bench file's `id5100`
   section names it:
 
