@@ -753,6 +753,27 @@ class ControlKeywords:
                 f"{100 * limit:.0f}%)")
 
     @keyword
+    def call_should_be_audible(self, wav: str, min_db=None) -> dict:
+        """
+        The radio's speaker played the call: the microphone's recording
+        rises at least min_db (the radio file's audible_min_db) over the
+        room it heard before the call. A silent speaker fails.
+        """
+        min_db = float(min_db or self._cfg()["audible_min_db"])
+        rate, x = wavfile.read(wav)
+        r = id5100.rise_over_room(np.asarray(x, dtype=float) / 32768, rate)
+        self._record("limit", field="call_rise_over_room_db",
+                     value=r["rise_db"], minimum=min_db,
+                     ok=r["rise_db"] >= min_db, file=Path(wav).name, **r)
+        self.record_value("call over the room", r["rise_db"], "dB")
+        if r["rise_db"] < min_db:
+            raise AssertionError(
+                f"the call rose {r['rise_db']:.1f} dB over the room "
+                f"({r['room_dbfs']:.0f} dBFS), under {min_db:g} dB: the "
+                "speaker didn't play it")
+        return r
+
+    @keyword
     def recording_should_have_tone(self, wav: str, tone_hz: float = 1000.0,
                                    min_db=None):
         """

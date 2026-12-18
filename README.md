@@ -252,7 +252,8 @@ so a run names its image too, `-v DSP:<commit>`. With `operator: {type: unattend
 to be at the bench; a prompt fails its test instead of waiting.
 
 ```sh
-# Smoke: the DSP's self-tests and one call in each mode, about 2 minutes
+# Smoke: the DSP's self-tests, one call in each mode, and an M17 call heard by the
+# microphone (a silent speaker fails it), about 2 minutes
 uv run robot -A bench/<name>.local.args -v FIRMWARE:next-v3-ed96f46be \
     -v "HARDWARE:Icom ID-5100 <serial>" -v DSP:9b03e31 -v DSP_FLASH_CRC:B2190CB9 \
     --include smoke -d runs/id5100-smoke acceptance/id5100

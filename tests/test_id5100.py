@@ -274,3 +274,14 @@ def test_sim_radio_hears_only_its_mode_and_channel():
     c.radio.hear("dmr_call_bs", 446000000)
     voc = c.command("dsp voc")
     assert id5100.parse_counters(voc, [], [], [], [])["dmr"]["frames"] == 1008
+
+
+def test_rise_over_room():
+    rate = 48000
+    rng = np.random.default_rng(3)
+    room = rng.normal(scale=0.01, size=rate)
+    call = rng.normal(scale=0.1, size=2 * rate)
+    r = id5100.rise_over_room(np.concatenate([room, call]), rate)
+    assert 18 < r["rise_db"] < 22
+    assert id5100.rise_over_room(np.concatenate([room, room]), rate)[
+        "rise_db"] < 3

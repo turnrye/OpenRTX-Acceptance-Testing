@@ -898,3 +898,18 @@ def parse_ids(line: str) -> dict:
     out = {k: int(v) for k, v in zip(keys, m.groups()[:6])}
     out["nac"] = m.group(7)
     return out
+
+
+def rise_over_room(x: np.ndarray, rate: int, quiet_s: float = 0.5,
+                   frame_s: float = 0.25) -> dict:
+    """
+    How far a recording rises over the room: the room is its first quiet_s
+    (before the call), the call its loudest tenth of 250 ms frames.
+    """
+    room = room_dbfs(x, rate, quiet_s)
+    n = int(frame_s * rate)
+    k = len(x) // n
+    lv = 10 * np.log10(np.mean(x[: k * n].reshape(k, n) ** 2, axis=1) + 1e-12)
+    loud = float(np.percentile(lv, 90)) if k else room
+    return {"room_dbfs": round(room, 1), "call_dbfs": round(loud, 1),
+            "rise_db": round(loud - room, 1)}
