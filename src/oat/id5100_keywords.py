@@ -386,19 +386,23 @@ class ControlKeywords:
         hz = int(float(frequency_hz)) if frequency_hz not in (None, "", "None") \
             else int(self._frequency())
         before = self.radio_counters()
-        codecs, overlays = set(), set()
+        codecs, overlays, speaker = set(), set(), []
 
         def watch():
             if name != "m17_call":
                 return
             try:
-                lines = self.control.command("dsp voc", check=False)
+                voc = self.control.command("dsp voc", check=False)
+                dsp = self.control.command("dsp", check=False)
             except Exception:
                 return
-            c = id5100.parse_counters(lines, [], [], [], [])
+            c = id5100.parse_counters(voc, [], dsp, [], [])
             if "codec" in c:
                 codecs.add(c["codec"])
                 overlays.add(c.get("overlay"))
+            # The speaker mid-call: wanted, playing, and the AF switches
+            speaker.append({"spk": c.get("spk"), "af": c.get("af"),
+                            "route_played": c.get("route", {}).get("played")})
 
         seconds = self._play_vector(name, hz, watch)
         if self._sim() and name == "m17_call":
@@ -411,6 +415,7 @@ class ControlKeywords:
                   "delta": id5100.delta(before, after), "after": after,
                   "call": after.get("call", {}),
                   "codecs_seen": sorted(codecs),
+                  "speaker_seen": speaker,
                   "overlays_seen": sorted(o for o in overlays if o)}
         self._record("rx-call", **result)
         logger.info(json.dumps({k: result[k] for k in ("delta", "call",
@@ -708,32 +713,30 @@ class ControlKeywords:
         No 2.4 kHz tone (M17's preamble played as FM) in the first window_s
         of the call heard by the microphone, from when the call began at
         call_s into the recording, or, with auto, the first sound 15 dB over
-        the room. When the microphone hears no call, the whole recording
-        (from 0.5 s) must hold no tone, and the record says the call wasn't
-        heard. Records the tone's largest share of the audio in any 20 ms
-        frame.
+        the room. A call the microphone doesn't hear fails: silence can't
+        show the start is clean. Records the tone's largest share of the
+        audio in any 20 ms frame.
         """
         window = float(window_s or self._cfg()["chirp"]["window_s"])
         limit = float(self._cfg()["chirp"]["max_tone_share"])
         rate, x = wavfile.read(wav)
         x = np.asarray(x, dtype=float) / 32768
-        heard = True
         if str(call_s) == "auto":
             call_s = id5100.onset(x, rate)
         if call_s is None:
-            # No call over the room: then no 2.4 kHz tone anywhere after the
-            # first half second, in frames 3 dB over the room
-            heard = False
+            # Silence proves nothing about the chirp: a call the speaker
+            # never played fails, with the room's level and the speaker's
+            # state mid-call (Receive Call Vector's speaker_seen) on record
             room = id5100.room_dbfs(x, rate)
-            logger.warn("The microphone heard no call over the room "
-                        f"({room:.0f} dBFS): checking the whole recording "
-                        "for the tone instead")
-            r = id5100.tone_share(x, rate, 2400.0, 0.5, len(x) / rate,
-                                  min_dbfs=room + 3)
-        else:
-            r = id5100.tone_share(x, rate, 2400.0, float(call_s) - 0.2,
-                                  float(call_s) + window)
-        self._record("chirp", **r, call_s=call_s, call_heard=heard,
+            self._record("chirp", call_heard=False, room_dbfs=room, ok=False,
+                         file=Path(wav).name)
+            raise AssertionError(
+                f"the microphone heard no call over the room ({room:.0f} "
+                "dBFS): the radio didn't play it, or played it too quietly "
+                "to check its start")
+        r = id5100.tone_share(x, rate, 2400.0, float(call_s) - 0.2,
+                              float(call_s) + window)
+        self._record("chirp", **r, call_s=call_s, call_heard=True,
                      window_s=window, limit=limit,
                      ok=r["max_share"] <= limit, file=Path(wav).name)
         self.record_value("2.4 kHz share at call start",

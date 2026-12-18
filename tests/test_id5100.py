@@ -26,11 +26,14 @@ dsp voc p25 locks 2/2 stops 0/0/0/0/1 played 486 erased 0
 dsp voc dmr frames 2016 refused 0 dropped 0 played 2016 routes 4 ready 4 ms queued 0
 """.splitlines()
 ST = """dsp st proto 0.8 mode 7 flags 0B i2s2 47990 Hz linkerr 0 ovr 0 udr 0
+dsp st ringdrops 0 rxsdrops 0 txsgaps 0 pol 5
 dsp st flash crc B2190CB9
 dsp st phy A mode 7 heard 7 kind 3 locks 1 auto 1
 dsp st phy pol 01 found 01 flips 4 drops 0 tx 7
 """.splitlines()
 DSP = ["codec dsp starts=1 fails=0 err=0",
+       "af A dasel=0 rmute=0 afmute=1 vol=127  B dasel=1 rmute=0 afmute=0 "
+       "vol=40",
        "spk wanted=0 voice=0 playing=0 band=A"]
 CALL = ["call mode 5 seq 0 flags 00 src 0 dst 0 access 0 'N0CALL' 'TEST' "
         "'CQCQCQ' 'DIRECT' 'DIRECT' 'OPENRTX ID5100 TEST' modes 3E"]
@@ -54,7 +57,10 @@ def test_counters_parse_every_mode():
     assert c["dmr"]["frames"] == 2016
     assert c["dsp_st"]["ovr"] == 0 and c["dsp_st"]["udr"] == 0
     assert c["flash_crc"] == "B2190CB9"
+    assert c["link"] == {"ringdrops": 0, "rxsdrops": 0, "txsgaps": 0,
+                         "pol": 5}
     assert c["codec_dsp"]["starts"] == 1
+    assert c["af"]["A"]["afmute"] == 1 and c["af"]["B"]["vol"] == 40
     assert c["call"]["src_name"] == "N0CALL"
     assert c["call"]["text"] == "OPENRTX ID5100 TEST"
     assert id5100.polarity(c)["A_inverted"] is True

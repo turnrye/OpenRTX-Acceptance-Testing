@@ -149,6 +149,9 @@ def parse_counters(voc: list[str], st: list[str], dsp: list[str],
     line = find_line(st, "dsp st proto")
     if line:
         out["dsp_st"] = fields(line, "dsp st")
+    line = find_line(st, "dsp st ringdrops")
+    if line:
+        out["link"] = fields(line, "dsp st")
     line = find_line(st, "dsp st flash crc")
     if line:
         out["flash_crc"] = line.split()[-1]
@@ -167,6 +170,10 @@ def parse_counters(voc: list[str], st: list[str], dsp: list[str],
     line = find_line(dsp, "codec dsp ")
     if line:
         out["codec_dsp"] = fields(line, "codec dsp")
+    line = find_line(dsp, "af A ")
+    if line:
+        a, _, b = line[len("af A "):].partition(" B ")
+        out["af"] = {"A": fields(a), "B": fields(b)}
     line = find_line(dsp, "spk wanted")
     if line:
         out["spk"] = fields(line, "spk")

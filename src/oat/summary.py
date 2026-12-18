@@ -12,6 +12,7 @@ The argument is a run's output directory, or a published results folder.
 """
 
 import argparse
+import re
 from pathlib import Path
 
 from robot.api import ExecutionResult
@@ -35,7 +36,13 @@ def summary(run: Path) -> str:
     for t in suite.all_tests:
         tags = " ".join(sorted(x for x in t.tags
                                if x.startswith(("mode:", "needs:"))))
-        msg = (t.message or "").splitlines()[0][:120] if t.message else ""
+        msg = t.message or ""
+        if msg.startswith("*HTML*"):
+            # A rerun merged in: say so, without Robot's markup
+            msg = "rerun: " + re.sub(r"<[^>]+>", " ", msg.split(
+                "Old status", 1)[0]).replace("*HTML*", "").split(
+                "New status:", 1)[-1].strip()
+        msg = " ".join(msg.split())[:120]
         lines.append(f"| {t.longname.split('.', 1)[-1]} | {t.status} | "
                      f"{tags} | {msg.replace('|', '/')} |")
     try:
