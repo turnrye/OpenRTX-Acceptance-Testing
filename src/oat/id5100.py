@@ -152,6 +152,22 @@ def parse_counters(voc: list[str], st: list[str], dsp: list[str],
     line = find_line(st, "dsp st ringdrops")
     if line:
         out["link"] = fields(line, "dsp st")
+    line = find_line(st, "dsp st spk ")
+    if line:
+        # The DSP's player over the last second (next-v3 8028d13d0 with
+        # id5100-dsp 7bd5479): mean square, its dBFS, peak, frames by source
+        out["dsp_spk"] = fields(line, "dsp st spk")
+        m = re.search(r"\((-?[\d.]+|-inf) dBFS\)", line)
+        if m:
+            out["dsp_spk"]["dbfs"] = float(m.group(1))
+    line = find_line(st, "dsp st dac ")
+    if line:
+        # What reached the PCM3008 DAC over the last second, per channel
+        m = re.search(r"dacL (-?[\d.]+|-inf) dBFS dacR (-?[\d.]+|-inf) dBFS",
+                      line)
+        if m:
+            out["dsp_dac"] = {"left_dbfs": float(m.group(1)),
+                              "right_dbfs": float(m.group(2))}
     line = find_line(st, "dsp st flash crc")
     if line:
         out["flash_crc"] = line.split()[-1]

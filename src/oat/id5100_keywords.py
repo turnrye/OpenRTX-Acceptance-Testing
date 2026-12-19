@@ -451,9 +451,10 @@ class ControlKeywords:
                 dsp = self.control.command("dsp", check=False)
                 m17 = self.control.command("dsp m17", check=False,
                                            end=r"^m17 rtx call ")
+                st = self.control.command("dsp m17 st", check=False)
             except Exception:
                 return
-            c = id5100.parse_counters(voc, [], dsp, [], [])
+            c = id5100.parse_counters(voc, st, dsp, [], [])
             if "codec" in c:
                 codecs.add(c["codec"])
                 overlays.add(c.get("overlay"))
@@ -463,7 +464,8 @@ class ControlKeywords:
                 "route": c.get("route"), "codec": c.get("codec"),
                 "voc_now": next((x for x in voc
                                  if x.startswith("dsp voc now")), None),
-                "m17": [x for x in m17 if x.startswith("m17 ")]})
+                "m17": [x for x in m17 if x.startswith("m17 ")],
+                "dsp_spk": c.get("dsp_spk"), "dsp_dac": c.get("dsp_dac")})
 
         seconds = self._play_vector(name, hz, watch)
         if self._sim() and name == "m17_call":
@@ -557,6 +559,35 @@ class ControlKeywords:
         self._record("polarity", label=label, **p, raw=c.get("pol"))
         logger.info(f"{label}: {p}")
         return p
+
+    @keyword("DMR Transmit Should Be Refused")
+    def dmr_transmit_should_be_refused(self) -> list:
+        """
+        The firmware on the radio refuses DMR transmit: in mode dmr, after
+        the same checks as a key-up (rf_load, the channel's range, txpwr
+        Low), `dv txtest` must answer ERR. Run before the radio leaves the
+        bench while DMR transmit hasn't passed there: a radio that keys DMR
+        with its PA on through the other slot jams a repeater.
+        """
+        self._need_control()
+        cfg = {**self._cfg(), "keyable_modes": ["dmr"]}
+        # Firmware with DMR transmit has a switch, off by default: read it
+        # (never set it here: it is stored in the radio's EEPROM)
+        switch = self.control.command("dmr tx", timeout_s=3, check=False,
+                                      end=r"^ok$|^\?$|dmr tx")
+        self._record("dmr-tx-switch", console=switch)
+        self.radio_console(f"txpwr {int(cfg['low_power_mw'])}")
+        st = id5100.parse_st(self.radio_console("st"))
+        id5100.check_keyup(cfg, self.bench, "dmr", st)
+        lines = self.control.command("dv txtest 500", timeout_s=8,
+                                     check=False)
+        refused = any("ERR" in x for x in lines)
+        self._record("limit", field="dmr_tx_refused", value=refused,
+                     expected=True, ok=refused, console=lines)
+        if not refused:
+            raise AssertionError("DMR transmit wasn't refused: "
+                                 + " | ".join(lines))
+        return lines
 
     # Transmit -----------------------------------------------------------
 

@@ -313,3 +313,12 @@ def test_band_levels_and_volume_tracking():
     t = id5100.volume_tracking([(69, -42.0), (30, -30.0), (45, -36.0)])
     assert t["spread_codes"] == 39 and t["rise_db"] == 12.0
     assert id5100.volume_tracking([(45, -40.0)])["rise_db"] is None
+
+
+def test_speaker_and_dac_meters():
+    c = id5100.parse_counters([], [
+        "dsp st spk ms 1234 (-20.5 dBFS) peak 9000 voc 50 main 0 starts 1",
+        "dsp st dac dacL -21.0 dBFS dacR -inf dBFS (ms 7800 0)"], [], [], [])
+    assert c["dsp_spk"]["dbfs"] == -20.5 and c["dsp_spk"]["voc"] == 50
+    assert c["dsp_dac"]["left_dbfs"] == -21.0
+    assert c["dsp_dac"]["right_dbfs"] == float("-inf")

@@ -308,13 +308,16 @@ def make_console(cfg: dict | None, log: Path | None = None) -> Console | None:
 
 # Parsing ------------------------------------------------------------------
 
-_NUM = re.compile(r"^-?(0x[0-9A-Fa-f]+|\d+)$")
+_NUM = re.compile(r"^-?(0x[0-9A-Fa-f]+|\d+(\.\d+)?|inf)$")
 
 
 def _value(text: str):
     if _NUM.match(text):
-        return int(text, 0) if text.lower().startswith(("0x", "-0x")) \
-            else int(text)
+        if text.lower().startswith(("0x", "-0x")):
+            return int(text, 0)
+        if "." in text or "inf" in text:
+            return float(text)
+        return int(text)
     return text
 
 
