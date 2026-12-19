@@ -368,6 +368,10 @@ def check_keyup(cfg: dict, bench: dict, mode: str, st: dict) -> None:
         raise KeyupRefused(f"the selected channel {hz} Hz is outside the "
                            f"radio file's tx_ranges_hz {ranges}")
     level = st.get("tx_level")
+    if level is None and cfg.get("require_power_readback", True):
+        raise KeyupRefused("the radio doesn't read its TX power back (`st` "
+                           "has no txpwr line): firmware this old can't be "
+                           "keyed by the bench")
     if level is not None and level.lower() != "low":
         raise KeyupRefused(f"the radio reports TX power {level}, not Low")
     mw = st.get("tx_power_mw")
@@ -636,7 +640,9 @@ class SimID5100:
                     f"tuners: ch {self.freq[sel]} vfo {self.freq[sel]} mode 0 "
                     f"S3 | alt ch {self.freq[other]} vfo 146545000 mode 1 S2",
                     f"A {self.freq['a']} sql=closed rssi=-120",
-                    f"B {self.freq['b']} sql=closed rssi=-120", "ok"]
+                    f"B {self.freq['b']} sql=closed rssi=-120",
+                    f"txpwr {self.txpwr or 50000} "
+                    f"{'Low' if 0 < self.txpwr < 12000 else 'High'}", "ok"]
         if w[0] == "mode" and len(w) > 1 and w[1] in MODES:
             self.mode = w[1]
             return ["mode set", "ok"]

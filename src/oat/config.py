@@ -24,10 +24,14 @@ def check_receiver_safe(radio: dict, cal: Calibration, max_input_dbm: float,
                         freq_hz: float) -> None:
     """
     Refuse a setup where the radio at full power could damage the receiver,
-    given the calibrated loss of the radio-to-receiver path at freq_hz.
+    given the calibrated loss of the radio-to-receiver path at freq_hz. A
+    radio file's keyed_tx_power_dbm replaces full power, for radios whose
+    suites key only at that power and read it back before every key-up.
     """
     loss = cal.loss("to_receiver", freq_hz)
-    level = radio["max_tx_power_dbm"] - loss
+    # A radio its suites key only at a verified power (keyed_tx_power_dbm,
+    # with a key-up guard reading that power back first) is checked at it
+    level = radio.get("keyed_tx_power_dbm", radio["max_tx_power_dbm"]) - loss
     limit = max_input_dbm - SAFETY_MARGIN_DB
     if level > limit:
         raise ValueError(

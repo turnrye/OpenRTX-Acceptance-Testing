@@ -144,7 +144,7 @@ def test_txdecode_and_m17_check_parse():
 
 def test_keyup_guard_refuses():
     cfg = {"tx_ranges_hz": [[420000000, 450000000]]}
-    st = {"channel_hz": 446000000}
+    st = {"channel_hz": 446000000, "tx_level": "Low", "tx_power_mw": 5000}
     id5100.check_keyup(cfg, {"rf_load": "pad"}, "m17", st)
     with pytest.raises(id5100.KeyupRefused, match="rf_load"):
         id5100.check_keyup(cfg, {}, "m17", st)
@@ -152,7 +152,10 @@ def test_keyup_guard_refuses():
         id5100.check_keyup(cfg, {"rf_load": "pad"}, "fm", st)
     with pytest.raises(id5100.KeyupRefused, match="outside"):
         id5100.check_keyup(cfg, {"rf_load": "pad"}, "m17",
-                           {"channel_hz": 462000000})
+                           {**st, "channel_hz": 462000000})
+    with pytest.raises(id5100.KeyupRefused, match="read its TX power"):
+        id5100.check_keyup(cfg, {"rf_load": "pad"}, "m17",
+                           {"channel_hz": 446000000})
     with pytest.raises(id5100.KeyupRefused, match="High"):
         id5100.check_keyup(cfg, {"rf_load": "pad"}, "m17",
                            {**st, "tx_level": "High"})

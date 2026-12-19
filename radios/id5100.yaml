@@ -9,6 +9,10 @@
 # console (the bench file's control section); nobody touches the radio.
 name: Icom ID-5100
 max_tx_power_dbm: 47          # High, 50 W; the suites key only at Low
+# What the suites key at: Low, 5 W. The receiver safety check uses it in place
+# of full power, because the key-up guard refuses unless the radio reads its
+# power back as Low (`st`'s txpwr line; firmware without it can't be keyed)
+keyed_tx_power_dbm: 37
 # The DSP is flashed apart from the main and head, so every run names its
 # image: -v DSP:<id5100-dsp commit>, as its hello reports it (dspfw check)
 dsp_image: true
