@@ -585,7 +585,13 @@ class ControlKeywords:
         if state is None:
             return None
         if state == "off":
-            self._record("dmr-tx-switch", state=state, written=False)
+            # Off already: confirm it holds across a restart
+            if self.reboot_radio():
+                state = self._dmr_tx_state()
+            self._record("dmr-tx-switch", state=state, written=False,
+                         after_reboot=True)
+            if state != "off":
+                raise AssertionError(f"`dmr tx` reads {state} after a reboot")
             return state
         if not self._cfg().get("dmr_tx_switch_writable", False):
             # Writing it is held until its EEPROM record is confirmed clear
