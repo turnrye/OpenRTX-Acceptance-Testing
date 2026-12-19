@@ -89,6 +89,13 @@ id5100:
   # A 1 kHz FM tone heard by the microphone: its bin over the rest of the
   # voice band
   fm_tone_min_db: 20
+  # Whether the suite may write A's `dmr tx` switch (next-v3 91a2cef1e on;
+  # its EEPROM record "TF" at 0x1E8-0x1ED). Cleared 2026-12-18: the record is
+  # inside OpenRTX's own settings area (static asserts; refused on a blank or
+  # stock EEPROM), far from Icom's calibration at 0x3FB80, which the driver
+  # refuses to write. The handover sets it off and reads it back after a
+  # reboot
+  dmr_tx_switch_writable: true
   # The flash gate for kits with main or head images: their README's QEMU
   # result, as a fraction of checks passed, every failure named
   qemu_min_ratio: 0.98

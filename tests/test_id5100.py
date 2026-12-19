@@ -173,6 +173,10 @@ def test_qemu_gate():
              "restart\". Q's kit fails the same check, so it predates this "
              "round; it is open.\n")
     assert id5100.qemu_gate(prose)["ok"]
+    nested = ("## Checks\n\n- **QEMU:**\n  - Runner: x\n  - Result: 212/212 on "
+              "63893746e.\n- **Host:** ok\n")
+    g = id5100.qemu_gate(nested)
+    assert g["ok"] and g["passed"] == 212
 
 
 def test_dsp_gate():

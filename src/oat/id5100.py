@@ -447,9 +447,23 @@ def qemu_gate(readme: str, min_ratio: float = 0.98) -> dict:
     """
     section = _section(readme, "QEMU")
     if not section:
-        # A paragraph naming QEMU outside a heading of its own
-        section = "\n".join(line for line in readme.splitlines()
-                            if "QEMU" in line)
+        # A list item naming QEMU, with the lines indented under it, or
+        # else the lines naming QEMU
+        lines = readme.splitlines()
+        for i, line in enumerate(lines):
+            m = re.match(r"^(\s*)[-*] .*QEMU", line)
+            if m:
+                indent = len(m.group(1))
+                block = [line]
+                for nxt in lines[i + 1:]:
+                    if nxt.strip() and (len(nxt) - len(nxt.lstrip())) <= indent:
+                        break
+                    block.append(nxt)
+                section = "\n".join(block)
+                if re.search(r"\d+\s*/\s*\d+", section):
+                    break
+        if not re.search(r"\d+\s*/\s*\d+", section or ""):
+            section = "\n".join(line for line in lines if "QEMU" in line)
     m = re.search(r"(\d+)\s*/\s*(\d+)", section)
     if not m:
         return {"ok": False, "reason": "the README reports no QEMU result"}
@@ -637,7 +651,7 @@ class SimID5100:
         if w[:2] == ["dmr", "tx"]:
             if len(w) > 2 and w[2] in ("on", "off"):
                 self.dmr_tx = w[2]
-            return [f"dmr tx {getattr(self, 'dmr_tx', 'off')}", "ok"]
+            return [f"dmr tx {getattr(self, 'dmr_tx', 'off')} slot 1 ok"]
         if w[0] == "txpwr" and len(w) > 1:
             self.txpwr = int(w[1], 0)
             return ["txpwr ok", "ok"]

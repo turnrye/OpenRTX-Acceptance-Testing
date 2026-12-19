@@ -574,21 +574,33 @@ class ControlKeywords:
     def turn_dmr_transmit_off(self) -> str | None:
         """
         Where the firmware has A's `dmr tx` switch (an OpenRTX setting, kept
-        in the EEPROM like the head's settings, default off): set it off if
-        it is on, reboot the radio and read it back, so the setting
-        persisted. Returns the state, or None where there is no switch (the
+        in the EEPROM, off without a record): read it; if it is on, and the
+        radio file's dmr_tx_switch_writable allows writing it, set it off,
+        reboot the radio and read it back, so the setting persisted;
+        otherwise fail, asking for a main without DMR transmit. Returns the state, or None where there is no switch (the
         firmware must then refuse DMR transmit by itself).
         """
         self._need_control()
         state = self._dmr_tx_state()
         if state is None:
             return None
-        if state != "off":
-            self.control.command("dmr tx off", timeout_s=3, check=False,
-                                 end=r"^ok$|^\?$|^dmr tx")
+        if state == "off":
+            self._record("dmr-tx-switch", state=state, written=False)
+            return state
+        if not self._cfg().get("dmr_tx_switch_writable", False):
+            # Writing it is held until its EEPROM record is confirmed clear
+            # of Icom's calibration (the radio file's dmr_tx_switch_writable)
+            self._record("dmr-tx-switch", state=state, written=False)
+            raise AssertionError(
+                "`dmr tx` is on, and the suite may not write it yet: flash a "
+                "main without DMR transmit (next-v3 ed96f46be) before the "
+                "radio leaves the bench")
+        self.control.command("dmr tx off", timeout_s=3, check=False,
+                             end=r"^ok$|^\?$|^dmr tx")
         if self.reboot_radio():
             state = self._dmr_tx_state()
-        self._record("dmr-tx-switch", state=state, after_reboot=True)
+        self._record("dmr-tx-switch", state=state, written=True,
+                     after_reboot=True)
         if state != "off":
             raise AssertionError(f"`dmr tx` reads {state} after setting it "
                                  "off and rebooting: it didn't persist")
