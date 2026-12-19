@@ -634,6 +634,10 @@ class SimID5100:
             same = self.selected == w[1]
             self.selected = w[1]
             return ["sel same" if same else "sel ok", "ok"]
+        if w[:2] == ["dmr", "tx"]:
+            if len(w) > 2 and w[2] in ("on", "off"):
+                self.dmr_tx = w[2]
+            return [f"dmr tx {getattr(self, 'dmr_tx', 'off')}", "ok"]
         if w[0] == "txpwr" and len(w) > 1:
             self.txpwr = int(w[1], 0)
             return ["txpwr ok", "ok"]

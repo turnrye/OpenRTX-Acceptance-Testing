@@ -560,6 +560,40 @@ class ControlKeywords:
         logger.info(f"{label}: {p}")
         return p
 
+    def _dmr_tx_state(self) -> str | None:
+        """`dmr tx`'s state, on or off, or None where the firmware lacks it."""
+        lines = self.control.command("dmr tx", timeout_s=3, check=False,
+                                     end=r"^ok$|^\?$|^dmr tx (on|off)")
+        for line in lines:
+            m = re.match(r"dmr tx (on|off)\b", line)
+            if m:
+                return m.group(1)
+        return None
+
+    @keyword("Turn DMR Transmit Off")
+    def turn_dmr_transmit_off(self) -> str | None:
+        """
+        Where the firmware has A's `dmr tx` switch (an OpenRTX setting, kept
+        in the EEPROM like the head's settings, default off): set it off if
+        it is on, reboot the radio and read it back, so the setting
+        persisted. Returns the state, or None where there is no switch (the
+        firmware must then refuse DMR transmit by itself).
+        """
+        self._need_control()
+        state = self._dmr_tx_state()
+        if state is None:
+            return None
+        if state != "off":
+            self.control.command("dmr tx off", timeout_s=3, check=False,
+                                 end=r"^ok$|^\?$|^dmr tx")
+        if self.reboot_radio():
+            state = self._dmr_tx_state()
+        self._record("dmr-tx-switch", state=state, after_reboot=True)
+        if state != "off":
+            raise AssertionError(f"`dmr tx` reads {state} after setting it "
+                                 "off and rebooting: it didn't persist")
+        return state
+
     @keyword("DMR Transmit Should Be Refused")
     def dmr_transmit_should_be_refused(self) -> list:
         """
@@ -571,11 +605,7 @@ class ControlKeywords:
         """
         self._need_control()
         cfg = {**self._cfg(), "keyable_modes": ["dmr"]}
-        # Firmware with DMR transmit has a switch, off by default: read it
-        # (never set it here: it is stored in the radio's EEPROM)
-        switch = self.control.command("dmr tx", timeout_s=3, check=False,
-                                      end=r"^ok$|^\?$|dmr tx")
-        self._record("dmr-tx-switch", console=switch)
+        self._record("dmr-tx-switch", state=self._dmr_tx_state())
         self.radio_console(f"txpwr {int(cfg['low_power_mw'])}")
         st = id5100.parse_st(self.radio_console("st"))
         id5100.check_keyup(cfg, self.bench, "dmr", st)
