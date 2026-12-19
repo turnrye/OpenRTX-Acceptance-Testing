@@ -66,6 +66,13 @@ ID5100_SPECS: list[tuple[str, Spec]] = sorted([
     # dv txtest keys up to 3 s, then the terminator, txd and the mode's lines
     ("dv txtest", _spec(VERDICT.pattern, 12)),
 ], key=lambda item: -len(item[0]))
+# Commands the bench never sends to the ID-5100: QEMU-only stand-ins that
+# wedge a real radio (`dsp voc route 1` left the player unarmed and the
+# next `voice` hung the console, 2026-12-18), and commands that write Icom's
+# EEPROM data or hand a CPU to a loader outside the flasher
+ID5100_REFUSED = ("dsp voc route", "dsp voc spk", "dsp m17 fake",
+                  "dsp m17 hello", "J ", "eeinit", "eerestore", "bootloader",
+                  "dsp hold", "subfw", "memdump", "eedump")
 # Anything else: the console's own parser answers ok or ?
 DEFAULT_SPEC = _spec(VERDICT.pattern, 3)
 # After a command's last line, how long lines keep counting as its own:
@@ -95,8 +102,9 @@ class ConsoleTimeout(RuntimeError):
 class Console:
     """A radio console: commands, and the lines that came back."""
 
-    def __init__(self, specs=ID5100_SPECS):
+    def __init__(self, specs=ID5100_SPECS, refused=ID5100_REFUSED):
         self.specs = specs
+        self.refused = tuple(refused)
         self._lines: list[tuple[float, str]] = []
         self._cond = threading.Condition()
         self.transcript: list[dict] = []
@@ -129,6 +137,12 @@ class Console:
         a command that doesn't end in time raises ConsoleTimeout, and one
         the console refused ("?") raises ValueError.
         """
+        for bad in self.refused:
+            if text == bad.strip() or text.startswith(bad if bad.endswith(" ")
+                                                      else bad + " ") \
+                    or text == bad:
+                raise ValueError(f"{text!r}: the bench doesn't send this to "
+                                 "a real radio")
         spec = spec_for(text, self.specs)
         pattern = re.compile(end) if end else spec.end
         timeout_s = spec.timeout_s if timeout_s is None else float(timeout_s)

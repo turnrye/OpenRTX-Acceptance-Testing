@@ -329,3 +329,12 @@ def test_speaker_and_dac_meters():
     assert c["dsp_spk"]["dbfs"] == -20.5 and c["dsp_spk"]["voc"] == 50
     assert c["dsp_dac"]["left_dbfs"] == -21.0
     assert c["dsp_dac"]["right_dbfs"] == float("-inf")
+
+
+def test_console_refuses_dangerous_commands():
+    c = SimID5100Console()
+    for cmd in ("dsp voc route 1", "dsp voc spk 1", "eeinit", "J go",
+                "bootloader"):
+        with pytest.raises(ValueError, match="doesn't send"):
+            c.command(cmd)
+    assert c.command("dsp voc")  # a prefix of a refused one still works
