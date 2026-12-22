@@ -20,7 +20,8 @@ from scipy.io import wavfile
 
 from oat import aprs
 from oat import audio as audio_mod
-from oat.analysis import demodulated_audio, measure_capture, to_analysis_rate
+from oat.analysis import (SETTLE_S, demodulated_audio, measure_capture,
+                          to_analysis_rate)
 from oat.calibration import load_calibration
 from oat.config import check_receiver_safe, load_yaml
 from oat.id5100_keywords import ControlKeywords
@@ -633,7 +634,8 @@ class OpenRTXAcceptance(ControlKeywords):
         return audio_dir, clipped
 
     def _measure_fm(self, capture, audio_dir: Path, clipped: float,
-                    min_duration_s: float = 1.0) -> list[dict]:
+                    min_duration_s: float = 1.0,
+                    settle_s: float = SETTLE_S) -> list[dict]:
         """Measurements of every FM transmission in a capture."""
         rx = self.bench["receiver"]
         offset = rx.get("tune_offset_hz", 0)
@@ -647,7 +649,8 @@ class OpenRTXAcceptance(ControlKeywords):
                     capture.blocks(), capture.rate, -offset,
                     min_duration_s=min_duration_s, audio_dir=audio_dir,
                     center_hz=self._frequency() + offset,
-                    frequency_correction_ppm=self._ppm(rx) or 0.0), 1)]
+                    frequency_correction_ppm=self._ppm(rx) or 0.0,
+                    settle_s=settle_s), 1)]
 
     @staticmethod
     def _expect(results: list, expected) -> None:
@@ -690,11 +693,15 @@ class OpenRTXAcceptance(ControlKeywords):
 
     @keyword
     def stop_capture_and_measure_fm(self, expected: int = 1,
-                                    min_duration_s: float = 1.0):
-        """End a capture from Start Capture and measure its FM transmissions."""
+                                    min_duration_s: float = 1.0,
+                                    settle_s: float = SETTLE_S):
+        """
+        End a capture from Start Capture and measure its FM transmissions,
+        less settle_s at each end.
+        """
         name, capture, audio_dir, clipped = self._stop_capture()
         results = self._measure_fm(capture, audio_dir, clipped,
-                                   float(min_duration_s))
+                                   float(min_duration_s), float(settle_s))
         self._record("capture", instruction="timed capture", files=[
             str(p.relative_to(self.run_dir)) for p in capture.paths],
             restarts=capture.restarts, transmissions=results)

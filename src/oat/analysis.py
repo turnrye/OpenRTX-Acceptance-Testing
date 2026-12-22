@@ -269,17 +269,19 @@ def measure_capture(iq, rate: float, nominal_offset_hz: float,
                     min_duration_s: float = 1.0,
                     audio_dir: Path | None = None,
                     center_hz: float = 0.0,
-                    frequency_correction_ppm: float = 0.0
+                    frequency_correction_ppm: float = 0.0,
+                    settle_s: float = SETTLE_S
                     ) -> list[FmMeasurement]:
     """
     Measure every FM transmission in a capture, an array or blocks of one.
     With audio_dir, also write each one's audio there as tx<N>.wav, counting
     from 1. A receiver whose reference runs frequency_correction_ppm fast,
     tuned to center_hz, reads carriers low by ppm * center_hz; the carrier
-    offsets returned are corrected for it.
+    offsets returned are corrected for it. settle_s is left out at each end:
+    make it short for a transmission whose ends matter, such as a packet.
     """
     iq, rate, offset = to_analysis_rate(iq, rate, nominal_offset_hz)
-    spans = find_transmissions(iq, rate, min_duration_s)
+    spans = find_transmissions(iq, rate, min_duration_s, settle_s)
     results = [measure_fm(iq, rate, a, b, offset,
                        None if audio_dir is None
                           else Path(audio_dir) / f"tx{i + 1}.wav")
