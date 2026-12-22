@@ -26,8 +26,9 @@ from robot.api.deco import keyword
 from robot.libraries.BuiltIn import BuiltIn
 from scipy.io import wavfile
 
-from oat import id5100
+from oat import aprs, id5100
 from oat.console import ConsoleTimeout, make_console
+from oat.signals import fm_tone
 
 # The call vectors' layout (~/workspace/id5100-kits/callvectors/README.md):
 # int8 IQ at 2.4 MS/s with the channel 200 kHz above the HackRF's centre
@@ -731,9 +732,9 @@ class ControlKeywords:
                   "capture": path.name, "apc_level": apc, **level}
         if mode == "m17":
             result["decode"] = self._decode_m17(path)
-        else:
         elif mode == "dmr":
             result["decode"] = self._decode_dmr(path)
+        else:
             result["decode"] = self._decode_txdecode(path, mode)
         self._record("tx-dv", **result)
         logger.info(json.dumps(result, indent=1, default=str))
@@ -750,7 +751,6 @@ class ControlKeywords:
         del capture
         return result
 
-    def _decode_txdecode(self, path: Path, mode: str) -> dict:
     def _decode_dmr(self, path: Path) -> dict:
         """scripts/id5100/dmrdecode.py: the call and the PA's burst times."""
         r = subprocess.run([sys.executable, str(SCRIPTS / "dmrdecode.py"),
@@ -759,6 +759,7 @@ class ControlKeywords:
         logger.info(r.stdout + r.stderr)
         return id5100.parse_txdecode(r.stdout)
 
+    def _decode_txdecode(self, path: Path, mode: str) -> dict:
         """
         scripts/id5100/txdecode.py (or the bench's id5100.txdecode) with the
         bench's callgen (id5100.callgen; build it with build-callgen.sh).
@@ -1070,6 +1071,267 @@ class ControlKeywords:
         if db < min_db:
             raise AssertionError(f"{tone_hz:g} Hz only {db:.1f} dB above the "
                                  f"band (want {min_db:g} dB)")
+
+    # Analog FM ----------------------------------------------------------
+
+    @keyword("Radio CAT")
+    def radio_cat(self, command: str, wait_s: float = 0.4) -> str:
+        """
+        Send a CAT command (FT-991A subset, "CT0;") on the console's port
+        and return the answer without its semicolon, empty for a set.
+        """
+        c = self._need_control()
+        if self._sim():
+            BuiltIn().skip("The simulated console has no CAT")
+        c._partial = b""
+        for b in command.encode("ascii"):
+            os.write(c._fd, bytes([b]))
+        time.sleep(float(wait_s))
+        answer = c._partial.decode("ascii", "replace")
+        c._partial = b""
+        logger.info(f"CAT >>> {command}  <<< {answer!r}")
+        return answer.rstrip(";")
+
+    @keyword
+    def radio_status(self) -> dict:
+        """
+        `st` parsed: the tuners, each receiver's squelch and RSSI. `audio`
+        is each receiver's audio gate (`dsp`'s afmute, 1 muted), which is
+        what the squelch does; `st`'s own sql is the raw noise detector and
+        reads open with no signal (2026-12-21).
+        """
+        st = id5100.parse_st(self.radio_console("st"))
+        line = next((x for x in self.radio_console("dsp")
+                     if x.startswith("af A")), "")
+        gates = re.findall(r"afmute=(\d)", line)
+        for band, gate in zip("AB", gates):
+            if band in st:
+                st[band]["audio"] = "closed" if gate == "1" else "open"
+        return st
+
+    @keyword
+    def transmit_carrier_at(self, level_db: float):
+        """
+        Loop a 1 kHz tone at 3 kHz deviation, level_db relative to the
+        bench's transmitter gain, until Stop Transmitting.
+        """
+        tx = self.bench["transmitter"]
+        iq = fm_tone(1000.0, 3000.0, 1.0, tx["rate"],
+                     self._tx_baseband_offset())
+        self._play(iq, f"carrier{int(float(level_db))}db",
+                   level_db=float(level_db))
+
+    @keyword("Capture FM Key-Up")
+    def capture_fm_keyup(self, seconds: float = 3.0, tone_hz=1000,
+                         tone_dbfs: float = -20.0, count: int = 1,
+                         tone_index=None) -> list:
+        """
+        Key the radio in FM through the audio interface's PTT, at Low and
+        only after the checks every key-up gets (rf_load, the transmit
+        ranges, power read back Low), with a tone at the mic (tone_hz none
+        for silence), and measure the capture. tone_index sends that CTCSS
+        tone (CAT CN and CT, set after the checks: a reconfiguration drops
+        them); without it the tone stays as the radio has it.
+        """
+        cfg = dict(self._cfg(), keyable_modes=["fm"])
+        lines = self.radio_console(f"txpwr {int(cfg['low_power_mw'])}")
+        if "txpwr ok" not in lines:
+            raise id5100.KeyupRefused("the radio didn't acknowledge txpwr")
+        time.sleep(0.5)
+        st = self.radio_status()
+        id5100.check_keyup(cfg, self.bench, "fm", st)
+        if self.ptt is None:
+            BuiltIn().skip("The bench has no PTT line (audio section)")
+        if tone_index not in (None, "", "None"):
+            self.radio_cat(f"CN0{int(tone_index):03d};")
+            self.radio_cat("CT02;")
+            if self.radio_cat("CT0;") != "CT02":
+                raise AssertionError("the radio didn't take the CTCSS tone")
+        silent = tone_hz in (None, "", "None", "none")
+        if not silent:
+            self.inject_audio_tone(float(tone_hz), float(tone_dbfs))
+        try:
+            self.start_capture()
+            time.sleep(1.0)
+            for _ in range(int(count)):
+                self.ptt.key()
+                time.sleep(float(seconds))
+                self.ptt.unkey()
+                time.sleep(1.5)
+        finally:
+            self.ptt.unkey()
+            tx = self.stop_capture_and_measure_fm(expected=int(count))
+            if not silent:
+                self.stop_injecting_audio()
+        return tx
+
+    # APRS ---------------------------------------------------------------
+
+    @keyword("Put Other Tuner On")
+    def put_other_tuner_on(self, frequency_hz, mode: str = "fm",
+                           settle_s: float = 1.5) -> dict:
+        """
+        The tuner that isn't selected: its frequency and mode, as the head
+        sets them. In APRS it is the data band, heard in the background.
+        """
+        hz = int(float(frequency_hz))
+        self.radio_console(f"alt {hz} {mode}")
+        time.sleep(float(settle_s))
+        st = id5100.parse_st(self.radio_console("st"))
+        if st.get("alt_channel_hz") != hz:
+            raise AssertionError(f"the other tuner reports "
+                                 f"{st.get('alt_channel_hz')} Hz, not {hz}")
+        self._record("radio-setup", mode=mode, frequency_hz=hz,
+                     tuner="other")
+        return st
+
+    @keyword("APRS Counters")
+    def aprs_counters(self) -> dict:
+        """`aprs` parsed: frames by receiver, the modem, the head's link."""
+        return id5100.parse_aprs(self.radio_console(
+            "aprs", end=r"^aprs link"))
+
+    @keyword
+    def press_mic_keys(self, *keys: str):
+        """
+        Press the HM-207's keys one after the other (UP, DOWN, CLR, ENT, or
+        "DOWN*3" for three), as the main decodes them (the console's
+        `micforce`): the head takes them as its own. Short presses, so none
+        repeats.
+        """
+        bits = {"UP": 0x1, "DOWN": 0x2, "CLR": 0x80, "ENT": 0x100}
+        for key in keys:
+            name, _, times = key.partition("*")
+            for _ in range(int(times or 1)):
+                self.radio_console(f"micforce {bits[name]}", end="^micforce ok")
+                time.sleep(0.05)
+                self.radio_console("micforce 0", end="^micforce ok")
+                time.sleep(0.35)
+
+    @keyword("Send APRS Frames To The Radio")
+    def send_aprs_frames_to_the_radio(self, receiver: str, count: int = 10,
+                                      **options) -> dict:
+        """
+        Send `count` numbered packets on the test frequency and read each
+        back from the radio with `aprs rx`, which shows the last frame its
+        modem decoded and the receiver (A or B) it came from. A packet
+        counts as heard when every byte matches and it came from `receiver`.
+        Takes Start Transmitting APRS Packets' options. The result suits
+        APRS Frames Should Be Heard; its link_rx and link_lost are the
+        frames passed to the head, and lost, while it ran.
+        """
+        self._need_control()
+        if self._sim():
+            BuiltIn().skip("No simulated APRS modem to read")
+        count = int(count)
+        self._aprs_batches += 1
+        tag = f"oat{self.run_id}.{self._aprs_batches:03d}"
+        info = [f">{tag}.{i:04d}" for i in range(count)]
+        # Longer than two reads of `aprs rx`, so that none is overwritten
+        options.setdefault("gap_s", 1.0)
+        hops = [p.strip() for p in str(options.get("path", "WIDE1-1"))
+                .split(",") if p.strip()]
+        source = str(options.get("source", "N9OAT"))
+        wanted = {aprs.ui_frame(source, text, hops)[:-2]: i
+                  for i, text in enumerate(info)}
+        before = self.aprs_counters()
+        seconds = self.start_transmitting_aprs_packets(*info, **options)
+        got, wrong, corrupt = set(), [], []
+        end = time.monotonic() + seconds + 1.5
+        try:
+            while time.monotonic() < end:
+                last = id5100.parse_aprs_rx(self.radio_console(
+                    "aprs rx", end=r"^aprs rx [AB]"))
+                if last is None:
+                    continue
+                if last[1] in wanted:
+                    if last[0] == receiver.upper():
+                        got.add(wanted[last[1]])
+                    else:
+                        wrong.append((wanted[last[1]], last[0]))
+                elif tag.encode() in last[1]:
+                    corrupt.append(last[1].hex())
+        finally:
+            self.stop_transmitting()
+        after = self.aprs_counters()
+        key = f"rx_{receiver.lower()}"
+        frames = after.get(key, 0) - before.get(key, 0)
+        result = {
+            "frames": f"receiver {receiver.upper()}", "sent": count,
+            "heard": len(got), "missing": sorted(set(range(count)) - got),
+            "duplicates": max(0, frames - count),
+            "corrupt": sorted(set(corrupt)), "wrong_receiver": wrong,
+            "rate": len(got) / count if count else 0.0,
+            "modem_frames": frames,
+            "link_rx": after.get("link_rx", 0) - before.get("link_rx", 0),
+            "link_lost": after.get("link_lost", 0)
+            - before.get("link_lost", 0),
+            "options": {k: str(v) for k, v in options.items()},
+        }
+        self._record("aprs-frames", **result)
+        logger.info(json.dumps(result, indent=1))
+        return result
+
+    @keyword("Capture APRS Key-Up")
+    def capture_aprs_keyup(self, *info: str, source: str = "N0CALL-7",
+                           path: str = "WIDE1-1") -> dict:
+        """
+        Have the radio send one packet for each information field
+        (`aprs send`), at Low and only after the checks every key-up gets,
+        and decode the capture with Dire Wolf's atest, a decoder that
+        shares nothing with the radio's. Returns the packets sent and
+        decoded, as TNC2 text, and each key-up measured.
+        """
+        cfg = dict(self._cfg(), keyable_modes=["aprs"])
+        atest = shutil.which("atest")
+        if atest is None:
+            BuiltIn().skip("Dire Wolf's atest isn't installed")
+        lines = self.radio_console(f"txpwr {int(cfg['low_power_mw'])}")
+        if "txpwr ok" not in lines:
+            raise id5100.KeyupRefused("the radio didn't acknowledge txpwr")
+        time.sleep(0.5)
+        id5100.check_keyup(cfg, self.bench, self.radio_mode,
+                           self.radio_status())
+        hops = [p.strip() for p in str(path).split(",") if p.strip()]
+        frames = [aprs.ui_frame(source, text, hops)[:-2] for text in info]
+        before = self.aprs_counters()
+        self.start_capture()
+        try:
+            time.sleep(1.0)
+            for frame in frames:
+                reply = self.radio_console(f"aprs send {frame.hex()}",
+                                           end=r"^aprs send (ok|busy)")
+                if "aprs send ok" not in reply:
+                    raise AssertionError("the radio didn't take the packet: "
+                                         + " | ".join(reply))
+                time.sleep(3.0)
+        finally:
+            keyups = self.stop_capture_and_measure_fm(
+                expected=len(frames), min_duration_s=0.2, settle_s=0.01)
+        after = self.aprs_counters()
+        decoded = []
+        for k in keyups:
+            r = subprocess.run([atest, str(self.run_dir / k["audio_file"])],
+                               capture_output=True, text=True, timeout=60)
+            decoded += id5100.parse_atest(r.stdout)
+        result = {"sent": [aprs.tnc2(f) for f in frames], "decoded": decoded,
+                  "keyups": keyups,
+                  "modem_frames": after.get("tx_frames", 0)
+                  - before.get("tx_frames", 0),
+                  "naks": after.get("tx_naks", 0) - before.get("tx_naks", 0)}
+        self._record("aprs-tx", **result)
+        logger.info(json.dumps(result, indent=1, default=str))
+        return result
+
+    @keyword("APRS Packets Should Decode")
+    def aprs_packets_should_decode(self, result: dict):
+        """Fail unless every packet sent was decoded, unchanged, in order."""
+        BuiltIn().set_test_message(
+            f"{len(result['decoded'])} of {len(result['sent'])} decoded",
+            append=True)
+        if result["decoded"] != result["sent"]:
+            raise AssertionError(f"sent {result['sent']}, Dire Wolf decoded "
+                                 f"{result['decoded']}")
 
     # Flashing -----------------------------------------------------------
 

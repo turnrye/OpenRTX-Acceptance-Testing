@@ -27,7 +27,7 @@ from oat.console import fields, find_line, SimConsole
 # Digital modes the console's `dv txtest` keys; FM and DMR it doesn't
 KEYABLE_MODES = ("m17", "p25", "dstar")
 # The console's `mode` words, and OpenRTX's opMode numbers it reports
-MODES = {"fm": 1, "dmr": 2, "m17": 3, "p25": 4, "dstar": 5}
+MODES = {"fm": 1, "dmr": 2, "m17": 3, "p25": 4, "dstar": 5, "aprs": 8}
 # The power below which the radio keys at Low (Id5100Radio::powerLevel())
 LOW_BELOW_MW = 12000
 
@@ -377,6 +377,49 @@ def check_keyup(cfg: dict, bench: dict, mode: str, st: dict) -> None:
     mw = st.get("tx_power_mw")
     if mw is not None and mw >= LOW_BELOW_MW:
         raise KeyupRefused(f"the radio reports TX power {mw} mW, not Low")
+
+
+# APRS -----------------------------------------------------------------
+
+def parse_aprs_rx(lines: list[str]) -> tuple[str, bytes] | None:
+    """
+    `aprs rx`: the receiver (A or B) and the last frame it gave, AX.25
+    without the FCS; None when nothing was received since power-on.
+    """
+    for line in lines:
+        m = re.match(r"aprs rx ([AB]) ([0-9A-F]+)$", line.strip())
+        if m:
+            return m[1], bytes.fromhex(m[2])
+    return None
+
+
+def parse_aprs(lines: list[str]) -> dict:
+    """`aprs`: the modem's counters and the link to the head."""
+    text = " ".join(lines)
+    out = {}
+    m = re.search(r"aprs avail (\d+) want (\d+) on (\d+) refused (\d+) "
+                  r"bands (\d+) dcd (\d+) rx (\d+)/(\d+) drops (\d+) "
+                  r"broken (\d+)", text)
+    if m:
+        out.update(zip(("available", "wanted", "on", "refused", "bands",
+                        "dcd", "rx_a", "rx_b", "drops", "broken"),
+                       map(int, m.groups())))
+    m = re.search(r"aprs tx frames (\d+) naks (\d+) dones (\d+)", text)
+    if m:
+        out.update(zip(("tx_frames", "tx_naks", "tx_dones"),
+                       map(int, m.groups())))
+    m = re.search(r"aprs link rx (\d+) lost (\d+) tx (\d+) failed (\d+)",
+                  text)
+    if m:
+        out.update(zip(("link_rx", "link_lost", "link_tx", "link_failed"),
+                       map(int, m.groups())))
+    return out
+
+
+def parse_atest(text: str) -> list[str]:
+    """The TNC2 lines of the frames Dire Wolf's atest decoded."""
+    text = re.sub(r"\x1b\[[0-9;]*[mJ]", "", text)
+    return [m[1] for m in re.finditer(r"^\[[\d.]+\] (\S+>.*)$", text, re.M)]
 
 
 # Kits -----------------------------------------------------------------
@@ -826,6 +869,9 @@ def _kv(text: str) -> dict:
 def parse_txdecode(text: str) -> dict:
     """txdecode.py's or dmrdecode.py's report: its key=value fields."""
     out = _kv(text)
+    for k, v in out.items():
+        if isinstance(v, str) and re.fullmatch(r"-?\d+\.\d+", v):
+            out[k] = float(v)
     m = re.search(r"keyed ([\d.]+) s", text)
     if m:
         out["keyed_s"] = float(m.group(1))
@@ -869,9 +915,6 @@ def tone_share(x: np.ndarray, rate: int, tone_hz: float, start_s: float,
     band = (f > 100) & (f < 7000)
     near = np.abs(f - tone_hz) < 50
     for i in range(a, b - n + 1, n):
-    for k, v in out.items():
-        if isinstance(v, str) and re.fullmatch(r"-?\d+\.\d+", v):
-            out[k] = float(v)
         s = x[i:i + n]
         if 10 * np.log10(np.mean(s ** 2) + 1e-12) < min_dbfs:
             continue

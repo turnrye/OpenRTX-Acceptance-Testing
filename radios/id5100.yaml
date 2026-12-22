@@ -22,7 +22,7 @@ bands:
     frequency_hz: 446000000
   2m:
     frequency_hz: 145500000
-modes: [fm, m17, dmr, p25, dstar]
+modes: [fm, m17, dmr, p25, dstar, aprs]
 
 # Acceptance criteria for the ID-5100's own checks, from the bench runs of
 # 2026-12-18 on next-v3 ed96f46be with DSP 9b03e31, unless a line says
