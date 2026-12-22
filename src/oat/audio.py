@@ -14,6 +14,7 @@ stands in for self-tests. An AIOC-style
 interface can also key the radio, through a serial port's DTR or RTS line.
 """
 
+import contextlib
 import glob
 import os
 import re
@@ -419,16 +420,44 @@ class AlsaAudio(AudioInterface):
         self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.PIPE,
                                       start_new_session=True)
+        self._looping = repeat
 
     def wait_playing(self) -> None:
         if self._proc is not None:
             self._proc.wait()
 
     def stop_playing(self) -> None:
-        if self._proc is not None and self._proc.poll() is None:
-            os.killpg(self._proc.pid, 15)
-            self._proc.wait()
-        self._proc = None
+        proc, self._proc = self._proc, None
+        looping, self._looping = self._looping, False
+        if proc is None:
+            return
+        if proc.poll() is None:
+            os.killpg(proc.pid, 15)
+            proc.wait()
+            self._wait_group_gone(proc.pid)
+        elif looping:
+            # A loop ends only when aplay fails: the tone was never there,
+            # or stopped, and a level measured with it means nothing
+            raise RuntimeError("aplay stopped by itself: "
+                               + proc.stderr.read().decode(
+                                   errors="replace").strip()[-300:])
+
+    @staticmethod
+    def _wait_group_gone(pgid: int, timeout_s: float = 2.0) -> None:
+        """
+        Wait for aplay under a loop's shell too: it holds the sound device a
+        little longer than the shell lives, and the next aplay would find it
+        busy.
+        """
+        end = time.monotonic() + timeout_s
+        while time.monotonic() < end:
+            try:
+                os.killpg(pgid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.01)
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(pgid, 9)
 
     def record(self, path: Path, seconds: float) -> Path:
         subprocess.run([self._tool("arecord"), "-q", "-D",
