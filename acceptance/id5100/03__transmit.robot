@@ -67,7 +67,8 @@ D-STAR Transmission
 DMR Transmission
     [Documentation]    TX-5: direct-mode DMR at Low: the radio's ID and talkgroup,
     ...                voice with no FEC errors, the PA open for the whole of each
-    ...                burst and closed in the other slot.
+    ...                burst and closed after it. On 70 cm it opens about 6 ms
+    ...                early, in the unused slot, for the carrier to settle.
     [Tags]    mode:dmr
     Key Up And Decode    dmr
 

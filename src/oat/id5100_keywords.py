@@ -33,6 +33,8 @@ from oat.signals import fm_tone
 # The call vectors' layout (~/workspace/id5100-kits/callvectors/README.md):
 # int8 IQ at 2.4 MS/s with the channel 200 kHz above the HackRF's centre
 VECTOR_RATE = 2400000
+# Channels from here up take the radio file's id5100.tx_uhf limits
+UHF_FROM_HZ = 300_000_000
 VECTOR_SHIFT_HZ = 200000
 # This repository's ID-5100 scripts (txdecode.py, pagate.py, build-callgen.sh)
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "id5100"
@@ -728,8 +730,8 @@ class ControlKeywords:
             raise AssertionError(f"the key-up ran at {apc}, not Low "
                                  "(txd's apc level): stop and check the bench")
         level = id5100.keyed_level(path)
-        result = {"mode": mode, "receiver": receiver, "console": report,
-                  "capture": path.name, "apc_level": apc, **level}
+        result = {"mode": mode, "receiver": receiver, "channel_hz": hz,
+                  "console": report, "capture": path.name, "apc_level": apc, **level}
         if mode == "m17":
             result["decode"] = self._decode_m17(path)
         elif mode == "dmr":
@@ -812,12 +814,14 @@ class ControlKeywords:
     @keyword("DV Transmission Should Decode")
     def dv_transmission_should_decode(self, result: dict):
         """
-        Check a decoded key-up against the radio file's id5100.tx.<mode>:
-        the IDs it must carry and no FEC errors. A list of two numbers there
-        is a range.
+        Check a decoded key-up against the radio file's id5100.tx.<mode>,
+        with id5100.tx_uhf.<mode> over it on 70 cm: the IDs it must carry
+        and no FEC errors. A list of two numbers there is a range.
         """
         mode = result["mode"]
-        want = self._cfg()["tx"][mode]
+        want = dict(self._cfg()["tx"][mode])
+        if result.get("channel_hz", 0) >= UHF_FROM_HZ:
+            want.update(self._cfg().get("tx_uhf", {}).get(mode, {}))
         d = result["decode"]
         failed = []
         for k, v in want.items():
