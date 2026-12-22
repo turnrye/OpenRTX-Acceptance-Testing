@@ -121,3 +121,9 @@ id5100:
 # The modes with voice, for acceptance/audio: rx and tx each on unless said
 voice:
   modes: {fm: , m17: , dmr: , p25: , dstar: }
+  # The console's `vol a`, the knob's 0 to 255: 69 is the volume chip's code
+  # 30 and clips in no mode, 127 its code 16. A code is about 1 dB, 0 loudest
+  volumes: {even: 69, loud: 127}
+  # How far a mode may be from FM, dB, and the least STOI heard
+  rx_spread_db: 3
+  rx_min_stoi: 0.7

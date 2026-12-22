@@ -98,15 +98,26 @@ def to_analysis_rate(iq, rate: float,
 
 def find_transmissions(iq: np.ndarray, rate: float,
                        min_duration_s: float = 1.0,
-                       settle_s: float = SETTLE_S) -> list[tuple[int, int]]:
+                       settle_s: float = SETTLE_S,
+                       offset_hz: float | None = None
+                       ) -> list[tuple[int, int]]:
     """
     Sample ranges of the carriers in a capture, settle_s in from each end.
 
-    The threshold sits halfway, in dB, between the noise floor and the
-    strongest carrier, so it adapts to the attenuation in the chain.
+    With offset_hz the power is taken in the channel around it, so a weak
+    carrier off air isn't lost in the noise of the whole band. The threshold sits
+    halfway, in dB, between the noise floor and the strongest carrier, so
+    it adapts to the attenuation in the chain.
     """
+    channel = iq
+    if offset_hz is not None:
+        n = np.arange(len(iq))
+        centred = iq * np.exp(-2j * np.pi * (offset_hz / rate) * n)
+        channel = signal.sosfilt(
+            signal.butter(8, 2 * CHANNEL_HZ, fs=rate, output="sos"), centred)
     win = max(1, int(ENVELOPE_S * rate))
-    power = np.convolve(np.abs(iq) ** 2, np.ones(win) / win, mode="same")
+    power = np.convolve(np.abs(channel) ** 2, np.ones(win) / win,
+                        mode="same")
     floor = np.percentile(power, 10)
     peak = np.percentile(power, 99.5)
     if peak < 100 * floor:  # less than 20 dB above the floor: no carrier
