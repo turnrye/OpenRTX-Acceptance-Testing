@@ -117,3 +117,7 @@ id5100:
   # The flash gate for kits with main or head images: their README's QEMU
   # result, as a fraction of checks passed, every failure named
   qemu_min_ratio: 0.98
+
+# The modes with voice, for acceptance/audio: rx and tx each on unless said
+voice:
+  modes: {fm: , m17: , dmr: , p25: , dstar: }
