@@ -824,7 +824,7 @@ def _kv(text: str) -> dict:
 
 
 def parse_txdecode(text: str) -> dict:
-    """txdecode.py's report (P25 or D-STAR): its key=value fields."""
+    """txdecode.py's or dmrdecode.py's report: its key=value fields."""
     out = _kv(text)
     m = re.search(r"keyed ([\d.]+) s", text)
     if m:
@@ -869,6 +869,9 @@ def tone_share(x: np.ndarray, rate: int, tone_hz: float, start_s: float,
     band = (f > 100) & (f < 7000)
     near = np.abs(f - tone_hz) < 50
     for i in range(a, b - n + 1, n):
+    for k, v in out.items():
+        if isinstance(v, str) and re.fullmatch(r"-?\d+\.\d+", v):
+            out[k] = float(v)
         s = x[i:i + n]
         if 10 * np.log10(np.mean(s ** 2) + 1e-12) < min_dbfs:
             continue

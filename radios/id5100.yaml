@@ -61,6 +61,15 @@ id5100:
     dstar: {header_crc_ok: 1, my: N0CALL, ur: CQCQCQ, rpt1: DIRECT,
             rpt2: DIRECT, voice_bit_errors: 0, end: 1}
     m17: {source: N0CALL}
+    # The PA opens and closes in the 1.25 ms guard either side of a burst.
+    # Keying it pulls the carrier for the first ms: up to 0.5 % of the
+    # voice's 6768 Golay bits may need correcting, and no link control
+    dmr: {src: 1234567, dst: 9, flco: 0, lc_bad: 0, terminators: 1,
+          superframes: [7, 9], lost: 0, fec_errors: [0, 34], sync_errors: 0,
+          lead_min_ms: [0, 1.25], lead_max_ms: [0, 1.25],
+          tail_min_ms: [0, 1.25], tail_max_ms: [0, 1.25], off_db: [-120, -40]}
+  # What dv txtest keys at Low, DMR included since next-v3 17dfd15ba
+  keyable_modes: [m17, p25, dstar, dmr]
   # Key-ups: Low only (txpwr under 12 W selects it; the firmware keys the
   # digital modes at Low regardless), on the amateur bands only
   low_power_mw: 5000

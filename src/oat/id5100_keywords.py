@@ -687,8 +687,8 @@ class ControlKeywords:
         after the Low power checks, capturing it from TX_LEAD_S before with
         the bench's receiver, or with receiver=offair the off-air RTL-SDR
         (uncalibrated: decoding and relative levels only), then decode it
-        (P25 and D-STAR with txdecode.py, M17 with m17_tx_check.py and oat's
-        own decoder). Returns the console's report and the decode.
+        (P25 and D-STAR with txdecode.py, DMR with dmrdecode.py, M17 with
+        m17_tx_check.py and oat's own decoder). Returns the console's report and the decode.
         """
         self._need_control()
         if self._sim():
@@ -732,6 +732,8 @@ class ControlKeywords:
         if mode == "m17":
             result["decode"] = self._decode_m17(path)
         else:
+        elif mode == "dmr":
+            result["decode"] = self._decode_dmr(path)
             result["decode"] = self._decode_txdecode(path, mode)
         self._record("tx-dv", **result)
         logger.info(json.dumps(result, indent=1, default=str))
@@ -749,6 +751,14 @@ class ControlKeywords:
         return result
 
     def _decode_txdecode(self, path: Path, mode: str) -> dict:
+    def _decode_dmr(self, path: Path) -> dict:
+        """scripts/id5100/dmrdecode.py: the call and the PA's burst times."""
+        r = subprocess.run([sys.executable, str(SCRIPTS / "dmrdecode.py"),
+                            str(path)], capture_output=True, text=True,
+                           timeout=600)
+        logger.info(r.stdout + r.stderr)
+        return id5100.parse_txdecode(r.stdout)
+
         """
         scripts/id5100/txdecode.py (or the bench's id5100.txdecode) with the
         bench's callgen (id5100.callgen; build it with build-callgen.sh).
@@ -802,7 +812,8 @@ class ControlKeywords:
     def dv_transmission_should_decode(self, result: dict):
         """
         Check a decoded key-up against the radio file's id5100.tx.<mode>:
-        the IDs it must carry and no FEC errors.
+        the IDs it must carry and no FEC errors. A list of two numbers there
+        is a range.
         """
         mode = result["mode"]
         want = self._cfg()["tx"][mode]
@@ -810,7 +821,10 @@ class ControlKeywords:
         failed = []
         for k, v in want.items():
             got = d.get(k)
-            ok = got == v
+            if isinstance(v, list):
+                ok = got is not None and v[0] <= got <= v[1]
+            else:
+                ok = got == v
             self._record("limit", field=f"tx {k}", value=got, expected=v,
                          ok=ok, mode=mode)
             if not ok:

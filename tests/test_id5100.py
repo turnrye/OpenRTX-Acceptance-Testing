@@ -5,8 +5,10 @@
 """The ID-5100's console readouts, key-up guard, kit gates and console."""
 
 import hashlib
+import importlib.util
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -338,3 +340,52 @@ def test_console_refuses_dangerous_commands():
         with pytest.raises(ValueError, match="doesn't send"):
             c.command(cmd)
     assert c.command("dsp voc")  # a prefix of a refused one still works
+
+
+def _dmrdecode():
+    path = Path(__file__).parents[1] / "scripts" / "id5100" / "dmrdecode.py"
+    spec = importlib.util.spec_from_file_location("dmrdecode", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _dmr_voice(d, late_ms: float):
+    """Two voice superframes, the PA late_ms late: silent voice, no EMB."""
+    x = np.zeros(48000 + 12 * 2880)
+    amp = np.zeros(len(x))
+    level = {0: 1, 1: 3, 2: -1, 3: -3}
+    zero = np.zeros(36, int)            # what the PRNG makes of u0 = 0
+    p, mask = 0, 0
+    for _ in range(23):
+        p = (173 * p + 13849) & 0xFFFF
+        mask = (mask << 1) | (p >> 15)
+    for i in range(36):
+        zero[i] = ((mask >> d.RX[i] & 1) << 1) * (d.RW[i] == 1) \
+            + (mask >> d.RZ[i] & 1) * (d.RY[i] == 1)
+    voice = [level[int(v)] for v in zero]
+    for n in range(12):
+        mid = d.sync_symbols(d.VOICE) if n % 6 == 0 else np.ones(24)
+        sym = np.r_[voice, voice[:18], mid, voice[18:], voice]
+        at = 24000 + n * 2880
+        x[at:at + 1320] = np.repeat(sym, 10)
+        amp[at + int((late_ms - 0.5) * 48):at + 1320 + 24] = 1
+    return amp * np.exp(2j * np.pi * np.cumsum(x * d.STEP_HZ) / 48000)
+
+
+def test_parse_txdecode_reads_decimals():
+    r = id5100.parse_txdecode("lead_min_ms=0.52 off_db=-57.6 dst=9 my=N0CALL")
+    assert r == {"lead_min_ms": 0.52, "off_db": -57.6, "dst": 9,
+                 "my": "N0CALL"}
+
+
+def test_dmrdecode_sees_a_late_pa():
+    d = _dmrdecode()
+    r = d.decode(_dmr_voice(d, 0))
+    assert r["superframes"] == 2 and r["lost"] == 0
+    assert r["fec_errors"] == 0 and r["sync_errors"] == 0
+    assert 0.3 < r["lead_min_ms"] <= r["lead_max_ms"] < 0.7
+    assert 0.3 < r["tail_min_ms"] <= r["tail_max_ms"] < 0.7
+    late = d.decode(_dmr_voice(d, 6))
+    assert late["superframes"] == 2
+    assert -6 < late["lead_min_ms"] < -5 and late["fec_errors"] > 0
