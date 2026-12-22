@@ -39,6 +39,23 @@ Key Up And Decode
     DV Transmission Should Decode    ${r}
     RETURN    ${r}
 
+Key Up Through Repeater
+    [Documentation]    Hear a DMR repeater on ${rx_hz}, then key up on ${tx_hz}.
+    [Arguments]    ${rx_hz}    ${tx_hz}
+    ${ids}=    Radio IDs
+    Set Radio IDs    dmr 1234567 9    ts 1    cc 1
+    Set Up Radio    dmr    frequency_hz=${rx_hz}    tx_hz=${tx_hz}
+    Wait Seconds    ${SETTLE_S}
+    TRY
+        Hear Repeater
+        ${r}=    Capture Radio DV Transmission    dmr
+        Bursts Should Be On The Repeater's Timeslot
+        DV Transmission Should Decode    ${r}
+    FINALLY
+        Forget Repeater
+        Set Radio IDs    ts ${ids}[ts]
+    END
+
 *** Test Cases ***
 M17 Transmission
     [Documentation]    TX-1: M17 at Low: LSF source N0CALL, the radio's callsign.
@@ -89,6 +106,22 @@ DMR Transmission Across 70 cm
     dmr    hz=430500000
     dmr    hz=440000000
     dmr    hz=449500000
+
+DMR Transmission Through A Repeater On 2 m
+    [Documentation]    TX-9: a call through a repeater heard just before: on its
+    ...                timeslot, the PA within the guards. Until DSP 8e5e989 a
+    ...                key-up forgot the repeater's timing (2026-12-22).
+    [Tags]    mode:dmr    repeater
+    Key Up Through Repeater    144600000    145200000
+
+DMR Transmission Through A Repeater On 70 cm
+    [Documentation]    TX-10: as TX-9 on 70 cm, where keying the PA pulls the
+    ...                synthesizer and the guard has no room to wait for it.
+    [Tags]    mode:dmr    repeater
+    [Template]    Key Up Through Repeater
+    441000000    446000000
+    435000000    440000000
+    444500000    449500000
 
 D-STAR Transmission Off-Air
     [Documentation]    TX-4: the same D-STAR key-up heard off-air by the RTL-SDR, as

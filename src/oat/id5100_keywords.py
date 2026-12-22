@@ -158,6 +158,8 @@ class ControlKeywords:
             raise AssertionError(f"tuned {hz} Hz, the radio reports "
                                  f"{st.get('channel_hz')} Hz")
         self.radio_mode = mode
+        # Where a key-up goes: the split's, else the channel's
+        self.radio_tx_hz = int(float(tx_hz)) if tx else hz
         self._record("radio-setup", mode=mode, frequency_hz=hz,
                      tx_hz=int(float(tx_hz)) if tx else hz, tuner=tuner)
         return st
@@ -702,6 +704,11 @@ class ControlKeywords:
             rx_dev, rx = self.receiver, self.bench["receiver"]
         check = self.radio_should_be_ready_to_key_up_at_low_power(mode)
         hz = int(check["channel_hz"])
+        split = getattr(self, "radio_tx_hz", hz) != hz
+        if split:
+            hz = self.radio_tx_hz
+            id5100.check_keyup(self._cfg(), self.bench, mode,
+                               {"channel_hz": hz, "tx_level": "Low"})
         n = len(self.keyups) + 1
         raw = self.run_dir / (f"tx{n}-{mode}-{receiver}"
                               + (".cu8" if receiver == "offair" else ".cs8"))
@@ -731,7 +738,7 @@ class ControlKeywords:
                                  "(txd's apc level): stop and check the bench")
         level = id5100.keyed_level(path)
         result = {"mode": mode, "receiver": receiver, "channel_hz": hz,
-                  "console": report, "capture": path.name, "apc_level": apc, **level}
+                  "split": split, "console": report, "capture": path.name, "apc_level": apc, **level}
         if mode == "m17":
             result["decode"] = self._decode_m17(path)
         elif mode == "dmr":
@@ -815,12 +822,13 @@ class ControlKeywords:
     def dv_transmission_should_decode(self, result: dict):
         """
         Check a decoded key-up against the radio file's id5100.tx.<mode>,
-        with id5100.tx_uhf.<mode> over it on 70 cm: the IDs it must carry
+        with id5100.tx_uhf.<mode> over it on 70 cm simplex: the IDs it must carry
         and no FEC errors. A list of two numbers there is a range.
         """
         mode = result["mode"]
         want = dict(self._cfg()["tx"][mode])
-        if result.get("channel_hz", 0) >= UHF_FROM_HZ:
+        if result.get("channel_hz", 0) >= UHF_FROM_HZ \
+                and not result.get("split"):
             want.update(self._cfg().get("tx_uhf", {}).get(mode, {}))
         d = result["decode"]
         failed = []
@@ -836,6 +844,49 @@ class ControlKeywords:
                 failed.append(f"{k} {got} (want {v})")
         if failed:
             raise AssertionError(f"{mode} TX: " + "; ".join(failed))
+
+    @keyword
+    def hear_repeater(self, vector: str = "dmr_call_bs"):
+        """
+        Play a DMR repeater's downlink into the radio, then stop it: the
+        bench's one SDR can't send it and capture the key-up at once. The
+        radio is told to trust the timing for 10 s (`dmr tx hold`, 1 s as it
+        comes); Forget Repeater puts that back.
+        """
+        self._need_control()
+        self._dmr_tx("dmr tx hold 100")
+        st = id5100.parse_st(self.radio_console("st"))
+        self._play_vector(vector, int(st["channel_hz"]))
+
+    def _dmr_tx(self, command: str) -> list:
+        """`dmr tx`: one line, without the ok other commands end with."""
+        return self.radio_console(command, end=r"dmr tx slot .* dropped \d+")
+
+    @keyword
+    def forget_repeater(self):
+        """`dmr tx hold` as the firmware has it, 1 s."""
+        self._dmr_tx("dmr tx hold 10")
+
+    @keyword("Bursts Should Be On The Repeater's Timeslot")
+    def bursts_should_be_on_repeaters_timeslot(self) -> dict:
+        """
+        The DSP timed the last key-up on the timeslot heard: its last burst
+        is flagged aligned, none late. The radio's own word: the slot's place
+        on the air takes a second receiver to measure.
+        """
+        text = " ".join(self._dmr_tx("dmr tx"))
+        m = re.search(r"flags ([0-9A-F]{2}) .*?placed (\d+) late (\d+)", text)
+        if m is None:
+            raise AssertionError(f"dmr tx: {text}")
+        got = {"flags": int(m[1], 16), "placed": int(m[2]), "late": int(m[3])}
+        ok = bool(got["flags"] & 1) and not got["flags"] & 6 \
+            and got["placed"] > 0 and got["late"] == 0
+        self._record("limit", field="dmr tx timeslot", value=got,
+                     expected="aligned, none late", ok=ok, console=text)
+        if not ok:
+            raise AssertionError("the bursts weren't on the repeater's "
+                                 f"timeslot: {text}")
+        return got
 
     # Laptop microphone ---------------------------------------------------
 
